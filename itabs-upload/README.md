@@ -6,6 +6,17 @@ Drop a photo, get a hosted `images.itabs.co` URL to paste into shop pages.
 - **Storage:** Cloudflare R2 bucket `itabs-images`
 - **Image URLs:** `https://images.itabs.co/YYYY-MM-DD-slug-abc123.jpg` (date in Perth time)
 
+## Shop pages
+
+The same Worker serves public ordering pages:
+
+- `https://click.itabs.co/mamas`: Mama's Fish & Chips (`src/mamas.html`, from Muse's artifact
+  "Mama's Fish & Chips · iTabs demo"). Orders go to `https://orders.itabs.co/order` with
+  `venue: "mamas-fish-chips"` (staff screen: `orders.itabs.co/v/mamas-fish-chips`) and also open
+  an email to Jon.
+
+To add a shop, drop its HTML in `src/`, import it in `src/index.js`, add a route, and deploy.
+
 ## How it works
 
 1. The page asks for the PIN once and keeps it in `localStorage` on that device ("Change PIN" clears it).

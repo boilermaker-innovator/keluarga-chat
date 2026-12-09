@@ -1,5 +1,6 @@
 // itabs-upload Worker. See ../wrangler.toml for what lives where.
 import page from "./upload.html";
+import mamasPage from "./mamas.html";
 
 const MAX_BYTES = 10 * 1024 * 1024; // the page sends ≤2000px JPEGs, well under this
 const TZ = "Australia/Perth";
@@ -23,6 +24,10 @@ export default {
         },
       });
     }
+    // Shop pages (public ordering pages for iTabs venues).
+    if (url.pathname === "/mamas" && request.method === "GET") return shopPage(mamasPage);
+    if (url.pathname === "/mamas/") return Response.redirect(`${url.origin}/mamas`, 301);
+
     if (url.pathname === "/api/check-pin" && request.method === "POST") {
       const bad = await checkPin(request, env);
       return bad || json({ ok: true });
@@ -125,6 +130,16 @@ function randomId(n) {
   const chars = "abcdefghijkmnpqrstuvwxyz23456789";
   const bytes = crypto.getRandomValues(new Uint8Array(n));
   return Array.from(bytes, (x) => chars[x % chars.length]).join("");
+}
+
+function shopPage(html) {
+  return new Response(html, {
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "public, max-age=300",
+      "x-robots-tag": "noindex",
+    },
+  });
 }
 
 function json(data, status = 200) {
