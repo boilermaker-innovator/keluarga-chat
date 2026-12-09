@@ -1,0 +1,35 @@
+# itabs-upload: photo uploader for shop pages.
+#   https://click.itabs.co/upload  → the page (PIN once, then drop a photo)
+#   POST /api/upload               → saves a JPEG to R2 bucket itabs-images
+#   https://images.itabs.co/<file> → the hosted image (R2 custom domain)
+#
+# Deploy from this folder: npx wrangler deploy
+# Secret (dashboard or `npx wrangler secret put UPLOAD_PIN`): UPLOAD_PIN
+name = "itabs-upload"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+keep_vars = true
+
+routes = [
+  { pattern = "click.itabs.co", custom_domain = true },
+]
+
+[vars]
+IMAGE_BASE_URL = "https://images.itabs.co"
+
+# 5 wrong PINs a minute per IP.
+[[ratelimits]]
+name = "PIN_LIMITER"
+namespace_id = "2001"
+
+  [ratelimits.simple]
+  limit = 5
+  period = 60
+
+[[r2_buckets]]
+binding = "IMAGES"
+bucket_name = "itabs-images"
+
+[observability]
+enabled = true
