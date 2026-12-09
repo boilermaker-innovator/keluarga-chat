@@ -28,7 +28,7 @@ npx wrangler deploy
 npx wrangler secret put UPLOAD_PIN   # first time, or to change the PIN
 ```
 
-One-time Cloudflare setup:
+One-time Cloudflare setup (done 2026-12-09; bucket in the Oceania region):
 - Enable R2 (Dashboard → R2 Object Storage).
 - Create the bucket: `npx wrangler r2 bucket create itabs-images`
 - Connect images.itabs.co: R2 → itabs-images → Settings → Custom Domains → add `images.itabs.co`.
