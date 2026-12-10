@@ -88,8 +88,8 @@
         <input id="name" type="text" placeholder="Troy's Meats" maxlength="80" required>
       </div>
       <div class="field">
-        <label for="slug">Address</label>
-        <input id="slug" type="text" placeholder="troys-meats" maxlength="40" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+        <label for="slug">Web link</label>
+        <input id="slug" name="web-link" type="text" placeholder="troys-meats" maxlength="40" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required>
         <p class="hint">click.itabs.co/<b id="slugShow">…</b> · also the venue the page's orders must send.</p>
       </div>
       <div class="field">
@@ -126,6 +126,7 @@
       <div class="out"><div class="k">Shop page</div><a id="liveUrl" target="_blank" rel="noopener"></a></div>
       <div class="out"><div class="k">Staff screen</div><a id="staffUrl" target="_blank" rel="noopener"></a></div>
       <div class="out"><div class="k">Send a test order</div><a id="testUrl" target="_blank" rel="noopener"></a></div>
+      <div class="row"><a class="btn accent" id="printBtn" target="_blank" rel="noopener">Print QR</a></div>
       <div class="pinbox" id="pinBox" hidden>
         <div class="k">Staff screen PIN, shown once. Write it down.</div>
         <div class="v" id="staffPinOut"></div>
@@ -205,7 +206,7 @@
       if (!$("paste").value.trim()) return status("Paste the page's HTML first.", true);
       fd.append("html", $("paste").value);
     }
-    if (!fd.get("name") || !fd.get("slug") || !fd.get("phone")) return status("Fill in shop name, address and phone.", true);
+    if (!fd.get("name") || !fd.get("slug") || !fd.get("phone")) return status("Fill in shop name, web link and phone.", true);
 
     $("go").disabled = true;
     status("Deploying…");
@@ -229,6 +230,7 @@
     link("liveUrl", d.live_url);
     link("staffUrl", d.staff_url);
     link("testUrl", d.order_test_url);
+    $("printBtn").href = d.print_url || (d.live_url + "/print");
     $("pinBox").hidden = !d.staff_pin;
     $("staffPinOut").textContent = d.staff_pin || "";
     const w = $("warns");

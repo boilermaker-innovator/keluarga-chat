@@ -9,6 +9,7 @@ One Cloudflare Worker for everything on **click.itabs.co**:
 | `POST /api/deploy` | the endpoint behind `/deploy`, for Muse to call directly |
 | `/<slug>` | a deployed shop page |
 | `/<slug>/test-order` | one button that sends a $0 `ITX-` test order for that shop |
+| `/<slug>/print` | printable QR poster: A4 poster, or `?size=a5` for a counter card. Public, no PIN |
 
 Before this folder existed, the Worker was only on Cloudflare. `src/index.js` was recovered from the deployed source map, with its comments intact.
 
@@ -45,6 +46,7 @@ Reply (201 for a new page, 200 when it overwrote one):
   "live_url": "https://click.itabs.co/troys-meats",
   "staff_url": "https://orders.itabs.co/v/troys-meats",
   "order_test_url": "https://click.itabs.co/troys-meats/test-order",
+  "print_url": "https://click.itabs.co/troys-meats/print",
   "slug": "troys-meats", "name": "Troy's Meats", "phone": "08 9455 1234",
   "page": "created", "venue": "created",
   "staff_pin": "123456",
@@ -55,8 +57,14 @@ Reply (201 for a new page, 200 when it overwrote one):
 - **`staff_pin`** comes back only when a venue is new, or when you send `staff_pin`. A re-deploy leaves the staff PIN and the shop's orders alone.
 - **`warnings`** don't stop the deploy. They flag a page whose orders won't reach the staff screen: it doesn't post to `orders.itabs.co/order`, it sends a different `venue`, it has no `ITX-` order numbers, or the shop phone isn't in the page.
 - Errors come back as `{ "error": "..." }`: 401 wrong PIN, 429 too many wrong PINs, 400 bad field, 413 over 5 MB, 502 D1 failed (in which case the page wasn't changed).
-- Reserved slugs: `upload`, `deploy`, `api`, `images`, `admin`, `v`, `static`, `assets`, `test-order`. `/mamas` serves the bundled Mama's page unless a page is deployed as `mamas`.
+- Reserved slugs: `upload`, `deploy`, `api`, `images`, `admin`, `v`, `static`, `assets`, `test-order`, `print`. `/mamas` serves the bundled Mama's page unless a page is deployed as `mamas`.
+
+## QR poster: `/<slug>/print`
+
+Shows the shop name, "Order ahead — scan here", a QR code for `click.itabs.co/<slug>`, the link as text, "Or call <phone>" and "Powered by iTabs". Buttons at the top switch between **A4 poster** and **A5 counter card** and print. They're hidden on paper, and each size prints as exactly one page with no margins. The QR code is drawn on the server as SVG (`qrcode-generator`, error correction M), so it's sharp at any size and needs no scripts.
+
+Name and phone come from the last deploy of that slug. A venue that's only in the orders database (never deployed here) still gets a poster, with its staff-screen name and no phone line.
 
 ## Deploying the Worker
 
-From this folder: `npx wrangler deploy` (needs a Cloudflare token with Workers, R2 and D1 edit). The secret `UPLOAD_PIN` is kept between deploys.
+From this folder: `npm install`, then `npx wrangler deploy` (needs a Cloudflare token with Workers, R2 and D1 edit). The secret `UPLOAD_PIN` is kept between deploys.

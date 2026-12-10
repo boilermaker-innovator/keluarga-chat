@@ -6,6 +6,7 @@ import {
   readDeployBody, checkShop, pageWarnings, upsertVenue, deployUrls,
   isShopSlug, pageKey, testOrderPage,
 } from "./deploy.js";
+import { shopDetails, printPage } from "./print.js";
 
 const MAX_BYTES = 10 * 1024 * 1024; // the page sends ≤2000px JPEGs, well under this
 const TZ = "Australia/Perth";
@@ -53,10 +54,11 @@ export default {
 
     // Shop pages (public ordering pages for iTabs venues): /<slug> from R2,
     // put there by /api/deploy. /mamas falls back to the copy bundled here.
-    const shop = url.pathname.match(/^\/([a-z0-9-]{2,40})(\/|\/test-order)?$/);
+    const shop = url.pathname.match(/^\/([a-z0-9-]{2,40})(\/|\/test-order|\/print)?$/);
     if (shop && isShopSlug(shop[1]) && (request.method === "GET" || request.method === "HEAD")) {
       if (shop[2] === "/") return Response.redirect(`${url.origin}/${shop[1]}`, 301);
       if (shop[2] === "/test-order") return testOrder(shop[1], env);
+      if (shop[2] === "/print") return printPoster(shop[1], url, env);
       const deployed = await serveShop(shop[1], request, env);
       if (deployed) return deployed;
       if (shop[1] === "mamas") return shopPage(mamasPage);
@@ -222,6 +224,16 @@ async function testOrder(slug, env) {
   if (!obj) return json({ error: "No deployed page at /" + slug }, 404);
   return new Response(testOrderPage(slug, obj.customMetadata.name || slug), {
     headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" },
+  });
+}
+
+// GET /<slug>/print[?size=a5]: the QR poster. Public, like the shop page.
+async function printPoster(slug, url, env) {
+  const shop = await shopDetails(slug, env);
+  if (!shop) return json({ error: "No shop registered at /" + slug }, 404);
+  const size = url.searchParams.get("size") === "a5" ? "a5" : "a4";
+  return new Response(printPage(slug, shop, size), {
+    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", "x-robots-tag": "noindex" },
   });
 }
 

@@ -1,0 +1,8 @@
+{
+  "name": "itabs-upload",
+  "private": true,
+  "type": "module",
+  "description": "click.itabs.co: photo uploader, shop page deploys, QR posters",
+  "scripts": { "deploy": "wrangler deploy" },
+  "dependencies": { "qrcode-generator": "^2.0.4" }
+}

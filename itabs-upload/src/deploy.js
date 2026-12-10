@@ -6,6 +6,7 @@
 //                      screen. Re-deploying a slug overwrites the page.
 //   GET  /<slug>       the deployed page (from R2: pages/<slug>.html)
 //   GET  /<slug>/test-order   one button that sends a $0 ITX- test order
+//   GET  /<slug>/print        printable QR poster (A4; ?size=a5 for a counter card)
 //
 // Body: multipart/form-data (what the /deploy form and curl -F send) or JSON.
 //   pin        the upload PIN (or header x-upload-pin)
@@ -21,7 +22,7 @@ const ORDERS = "https://orders.itabs.co";
 const MAX_HTML = 5 * 1024 * 1024;
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 // Paths this Worker already uses, or might: never a shop.
-const RESERVED = new Set(["upload", "deploy", "api", "images", "admin", "v", "static", "assets", "test-order"]);
+const RESERVED = new Set(["upload", "deploy", "api", "images", "admin", "v", "static", "assets", "test-order", "print"]);
 
 export const pageKey = (slug) => `pages/${slug}.html`;
 
@@ -138,6 +139,7 @@ export function deployUrls(slug) {
     live_url: `${SITE}/${slug}`,
     staff_url: `${ORDERS}/v/${slug}`,
     order_test_url: `${SITE}/${slug}/test-order`,
+    print_url: `${SITE}/${slug}/print`,
   };
 }
 
