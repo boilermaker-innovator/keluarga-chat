@@ -1,0 +1,44 @@
+# itabs-upload: everything on click.itabs.co.
+#   /upload          PIN-gated JPEG uploader  -> R2 itabs-images -> images.itabs.co/<key>.jpg
+#   /deploy          PIN-gated shop page deploy form (same PIN), backed by POST /api/deploy
+#   /<slug>          deployed shop pages (R2 itabs-images, key pages/<slug>.html)
+#   /<slug>/test-order   sends a $0 ITX- test order to orders.itabs.co for that venue
+#
+# /api/deploy also registers the venue in the itabs-orders D1 (venues table), so
+# the page's orders show on orders.itabs.co/v/<slug>.
+#
+# Deploy by hand from this folder: npx wrangler deploy
+# Secret (dashboard or `npx wrangler secret put UPLOAD_PIN`): UPLOAD_PIN
+name = "itabs-upload"
+main = "src/index.js"
+account_id = "3b9bce36bb081555fd897654988084cc"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+routes = [{ pattern = "click.itabs.co", custom_domain = true }]
+
+[vars]
+IMAGE_BASE_URL = "https://images.itabs.co"
+
+# Photos (images.itabs.co) and deployed shop pages (pages/<slug>.html).
+[[r2_buckets]]
+binding = "IMAGES"
+bucket_name = "itabs-images"
+
+# The orders.itabs.co database: /api/deploy adds or updates rows in `venues`.
+[[d1_databases]]
+binding = "ORDERS_DB"
+database_name = "itabs-orders"
+database_id = "283e25e6-eaae-4d2b-b651-6e23deb0a030"
+
+# Wrong-PIN limit per IP, shared by /api/upload, /api/check-pin and /api/deploy.
+[[ratelimits]]
+name = "PIN_LIMITER"
+namespace_id = "2001"
+
+  [ratelimits.simple]
+  limit = 5
+  period = 60
+
+[observability]
+enabled = true
