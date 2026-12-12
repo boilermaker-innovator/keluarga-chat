@@ -84,6 +84,9 @@ export async function runQa(env, html, mode) {
     response = await client.messages.create({
       model: QA_MODEL,
       max_tokens: 8000,
+      // Thinking off: with it on, Koko's Kitchen took 12-14s of the 15s limit,
+      // mostly thinking tokens. Haiku 5.5 accepts "disabled" at effort high or below.
+      thinking: { type: "disabled" },
       output_config: { effort: "low", format: { type: "json_schema", schema: OUTPUT_SCHEMA } },
       system: [
         { type: "text", text: QA_PROMPT },
