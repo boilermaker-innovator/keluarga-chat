@@ -121,8 +121,11 @@ export async function runQa(env, html, mode) {
     if (!report.blockers.some((b) => b.id === "dead-anchor" && b.where.includes("#" + a.target))) {
       report.blockers.push({
         id: "dead-anchor",
-        where: `${a.text ? `"${a.text}" ` : ""}links to #${a.target}`,
-        fix: `Add id="${a.target}" to the section that link should jump to, or point the link at an id that exists.`,
+        where: `${a.text ? `"${a.text}" ` : ""}links to #${a.target}` +
+          (a.why === "empty" ? `, which is empty in the server-rendered HTML` : `, which doesn't exist`),
+        fix: a.why === "empty"
+          ? `Render the content of #${a.target} in the HTML itself (not only from JavaScript), so the link lands on something.`
+          : `Add id="${a.target}" to the section that link should jump to, or point the link at an id that exists.`,
         source: "check",
       });
     }
@@ -175,9 +178,9 @@ export function normalise(out) {
   return { blockers, warnings };
 }
 
-// <a href="#x"> where nothing in the page defines x. Lenient: an id/name
-// attribute, or x as a quoted string anywhere (a script that creates it),
-// counts as defined.
+// <a href="#x"> where nothing in the page defines x (an id/name attribute,
+// or x as a quoted string a script could use), or where the element with
+// id x is empty in the HTML as served (qa-rules.md v2, dead-anchor (b)).
 export function deadAnchors(html) {
   const out = [];
   const seen = new Set();
@@ -189,9 +192,14 @@ export function deadAnchors(html) {
     const defined = new RegExp(`\\b(?:id|name)\\s*=\\s*["']${esc}["']`, "i").test(html);
     // A script that makes the target sets it as a quoted string: el.id = "menu".
     const mentions = (html.match(new RegExp(`["'\`]${esc}["'\`]`, "g")) || []).length;
+    const text = m[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
     if (!defined && mentions === 0) {
-      out.push({ target, text: m[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) });
+      out.push({ target, text, why: "missing" });
+      continue;
     }
+    // Rule (b): the target exists but is empty before JavaScript runs.
+    const empty = new RegExp(`<([a-z][a-z0-9]*)\\b[^>]*\\bid\\s*=\\s*["']${esc}["'][^>]*>\\s*</\\1\\s*>`, "i").test(html);
+    if (empty) out.push({ target, text, why: "empty" });
   }
   return out;
 }

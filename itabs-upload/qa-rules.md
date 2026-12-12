@@ -1,21 +1,28 @@
-# iTabs QA Rules v1
+# iTabs QA Rules v2
 
 ## BLOCKERS — won't deploy
 
 ### Technical
-- dead-anchor — A button/link points to #id that doesn't exist
+- dead-anchor — A button/link points to #id that (a) doesn't 
+  exist, OR (b) exists but is empty in the server-rendered HTML 
+  (QA sees the page before JavaScript runs)
 - missing-menu — Page references a menu but no itemised menu 
   section exists
-- placeholder-price — Any price shown as "$0.00", "TBD", "$X"
+- placeholder-price — A menu-item price badge shown as "$0.00", 
+  "TBD", "$X". Menu-item prices only: ignore elements whose 
+  class or id contains "cart", "total", "subtotal" or "tally"
 - unresolved-state — "Checking…", "Loading…", "Coming soon…" 
-  in a live element
+  in a live element. Fires in BOTH modes (live and demo) on 
+  the same HTML
 - missing-image — <img> with no src, empty src, or alt 
   "placeholder"
 - broken-form — Required form fields with no submit destination
 
 ### Content
-- demo-text-wrong-mode — Live: "DEMO" in hero = blocker. 
-  Demo: no "DEMO" label in hero = blocker.
+- demo-text-wrong-mode — Look for a "DEMO" label in the hero, 
+  an above-fold banner, or the top of the page (detection is 
+  the same in both modes). Live: "DEMO" there = blocker. 
+  Demo: no "DEMO" label there = blocker.
 - lorem-ipsum — Any lorem ipsum, "your text here", "insert X", 
   "shop name here"
 - missing-hours — No opening hours anywhere
