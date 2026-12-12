@@ -15,10 +15,10 @@ import { QA_PROMPT_VERSION, QA_RULES_VERSION } from "./qa-version.js";
 
 export { QA_PROMPT_VERSION, QA_RULES_VERSION };
 export const QA_MODEL = "claude-haiku-5-5";
-const TIMEOUT_MS = 15000;
+const TIMEOUT_MS = 25000;
 // Haiku 5.5, USD per million tokens. Prompts over 100K tokens use the higher card.
 const PRICE = { small: { in: 0.10, out: 0.50 }, large: { in: 0.50, out: 2.50 } };
-// After stripping inline images, a page past this is too big to judge in 15s
+// After stripping inline images, a page past this is too big to judge in 25s
 // (and past the 2c budget). QA says "unavailable" rather than reading half a page.
 const MAX_QA_CHARS = 400000;
 
@@ -73,7 +73,7 @@ export async function runQa(env, html, mode) {
   if (page.length > MAX_QA_CHARS) {
     throw new QaError(`Page is too big for QA (${Math.round(page.length / 1000)}K characters after removing inline images; the limit is ${MAX_QA_CHARS / 1000}K).`);
   }
-  // No retries: the whole QA step has to fit in 15 seconds.
+  // No retries: the whole QA step has to fit in 25 seconds.
   // ANTHROPIC_BASE_URL is only for local testing against a mock server.
   const client = new Anthropic({
     apiKey: env.ANTHROPIC_API_KEY, baseURL: env.ANTHROPIC_BASE_URL || undefined, timeout: TIMEOUT_MS, maxRetries: 0,
@@ -84,9 +84,10 @@ export async function runQa(env, html, mode) {
     response = await client.messages.create({
       model: QA_MODEL,
       max_tokens: 8000,
-      // Thinking off: with it on, Koko's Kitchen took 12-14s of the 15s limit,
-      // mostly thinking tokens. Haiku 5.5 accepts "disabled" at effort high or below.
-      thinking: { type: "disabled" },
+      // Thinking on (adaptive, low effort). With it off, QA was faster (~7s) but
+      // invented blockers on Koko's Kitchen (correct phone format, an image with a
+      // src, "From $10.90" as a placeholder price). With it on: ~12-14s, hence 25s.
+      thinking: { type: "adaptive" },
       output_config: { effort: "low", format: { type: "json_schema", schema: OUTPUT_SCHEMA } },
       system: [
         { type: "text", text: QA_PROMPT },
@@ -134,7 +135,7 @@ export async function runQa(env, html, mode) {
 }
 
 function describeApiError(e) {
-  if (e instanceof Anthropic.APIConnectionTimeoutError) return "QA timed out after 15 seconds.";
+  if (e instanceof Anthropic.APIConnectionTimeoutError) return "QA timed out after 25 seconds.";
   if (e instanceof Anthropic.AuthenticationError) return "The Worker's ANTHROPIC_API_KEY was rejected.";
   if (e instanceof Anthropic.RateLimitError) return "QA is rate limited right now.";
   if (e instanceof Anthropic.BadRequestError) return "QA request was rejected: " + e.message;

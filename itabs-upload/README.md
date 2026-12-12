@@ -72,7 +72,7 @@ After the fields check out and **before** D1 or R2 is touched, `/api/deploy` sen
 | any blocker | **nothing is published**; the report comes back as `qa` with `qa_blocked: true` | 422 |
 | warnings only | published; warnings shown under the links | 200/201 |
 | clean | published as before | 200/201 |
-| call failed / over 15 s | `{ "error": "QA unavailable", "detail": ... }`, nothing published; the form offers **Override & deploy** | 503 |
+| call failed / over 25 s | `{ "error": "QA unavailable", "detail": ... }`, nothing published; the form offers **Override & deploy** | 503 |
 | no `ANTHROPIC_API_KEY` secret | published **without QA**; `qa.notice` says QA is off | 200/201 |
 
 - Blockers can only use blocker ids from `qa-rules.md` (enforced with a JSON schema, then checked again in code). Anything else becomes a warning; unknown ids become `uncatalogued`.
