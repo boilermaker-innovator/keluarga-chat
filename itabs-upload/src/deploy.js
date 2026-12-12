@@ -16,6 +16,10 @@
 //   html       the page: a file field, or text
 //   staff_pin  optional, 4-12 digits: sets the staff screen PIN. Without it a
 //              new venue gets a random 6-digit PIN and an existing one keeps its PIN.
+//   mode       "live" (default) or "demo": which DEMO-label rule QA applies
+//   qa_override      "1": publish without QA (the form's "Override & deploy" when QA is unavailable)
+//   qa_run_id        with false_positives: re-submit a blocked run without a new QA call
+//   false_positives  JSON [{ "index": <blocker index in that run>, "reason": "one line" }]
 
 export const SITE = "https://click.itabs.co";
 const ORDERS = "https://orders.itabs.co";
@@ -23,6 +27,9 @@ const MAX_HTML = 5 * 1024 * 1024;
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 // Paths this Worker already uses, or might: never a shop.
 const RESERVED = new Set(["upload", "deploy", "api", "images", "admin", "v", "static", "assets", "test-order", "print"]);
+
+// Body fields. mode, qa_override, qa_run_id and false_positives drive the QA step (see qa.js).
+const FIELDS = ["pin", "slug", "name", "phone", "staff_pin", "html", "mode", "qa_override", "qa_run_id", "false_positives"];
 
 export const pageKey = (slug) => `pages/${slug}.html`;
 
@@ -39,7 +46,7 @@ export async function readDeployBody(request) {
   try {
     if (type.startsWith("multipart/form-data") || type.startsWith("application/x-www-form-urlencoded")) {
       const form = await request.formData();
-      for (const k of ["pin", "slug", "name", "phone", "staff_pin", "html"]) {
+      for (const k of FIELDS) {
         const v = form.get(k);
         if (v == null) continue;
         f[k] = typeof v === "string" ? v : await v.text();
@@ -51,8 +58,8 @@ export async function readDeployBody(request) {
     } else if (type.startsWith("application/json")) {
       const body = await request.json();
       if (!body || typeof body !== "object") return { error: "Bad JSON.", status: 400 };
-      for (const k of ["pin", "slug", "name", "phone", "staff_pin", "html"]) {
-        if (body[k] != null) f[k] = String(body[k]);
+      for (const k of FIELDS) {
+        if (body[k] != null) f[k] = typeof body[k] === "object" ? JSON.stringify(body[k]) : String(body[k]);
       }
     } else {
       return { error: "Send multipart/form-data or JSON.", status: 415 };
@@ -85,7 +92,9 @@ export function checkShop(f) {
   if (!/<html[\s>]|<!doctype html/i.test(html.slice(0, 5000))) {
     return { error: "That doesn't look like an HTML page (no <html> or <!DOCTYPE html> near the top)." };
   }
-  return { shop: { slug, name, phone, staffPin, html, bytes } };
+  const mode = (f.mode || "live").trim().toLowerCase();
+  if (mode !== "live" && mode !== "demo") return { error: 'Mode must be "live" or "demo".' };
+  return { shop: { slug, name, phone, staffPin, html, bytes, mode } };
 }
 
 // Things that would stop orders reaching the staff screen. Warnings only:

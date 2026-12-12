@@ -7,6 +7,10 @@ import {
   isShopSlug, pageKey, testOrderPage,
 } from "./deploy.js";
 import { shopDetails, printPage } from "./print.js";
+import {
+  runQa, QaError, QA_MODEL, applyFalsePositives, nextFixAttempt, logRun, getRun, sha256, qaReport,
+  QA_PROMPT_VERSION, QA_RULES_VERSION,
+} from "./qa.js";
 
 const MAX_BYTES = 10 * 1024 * 1024; // the page sends ≤2000px JPEGs, well under this
 const TZ = "Australia/Perth";
@@ -41,6 +45,17 @@ export default {
       });
     }
     if (url.pathname === "/api/deploy" && request.method === "POST") return deploy(request, env);
+    if (url.pathname === "/api/qa-report" && request.method === "GET") {
+      const bad = await checkPin(request, env, url.searchParams.get("pin") || "");
+      if (bad) return bad;
+      if (!env.ORDERS_DB) return json({ error: "Orders database (D1) isn't connected." }, 503);
+      try {
+        return json(await qaReport(env.ORDERS_DB, 7));
+      } catch (e) {
+        console.error("qa report failed", e);
+        return json({ error: "Couldn't read qa_runs. Has migrations/0001_qa_runs.sql been applied?" }, 502);
+      }
+    }
 
     if (url.pathname === "/api/check-pin" && request.method === "POST") {
       const bad = await checkPin(request, env);
@@ -159,6 +174,15 @@ function randomId(n) {
 }
 
 // POST /api/deploy: see deploy.js for the fields.
+//
+// After the fields check out and before anything is written, the page goes
+// through QA (qa.js):
+//   blockers         -> 422, nothing pushed, report + qa_run_id back to the form
+//   warnings only    -> published, report shown with the links
+//   clean            -> published as before
+//   QA call failed   -> 503 { error: "QA unavailable" }; re-send with qa_override=1 to publish anyway
+//   no ANTHROPIC_API_KEY secret -> published without QA, with a warning saying so
+// Every attempt is a row in qa_runs.
 async function deploy(request, env) {
   if (!env.IMAGES) return json({ error: "Page storage (R2) isn't connected." }, 503);
   if (!env.ORDERS_DB) return json({ error: "Orders database (D1) isn't connected." }, 503);
@@ -171,14 +195,111 @@ async function deploy(request, env) {
   const checked = checkShop(read.fields);
   if (checked.error) return json({ error: checked.error }, 400);
   const shop = checked.shop;
+  const f = read.fields;
+  const db = env.ORDERS_DB;
 
+  const run = {
+    id: crypto.randomUUID(),
+    shop_slug: shop.slug,
+    timestamp: new Date().toISOString(),
+    mode: shop.mode,
+    html_sha256: await sha256(shop.html),
+  };
+  const qaOut = (extra = {}) => ({
+    run_id: run.id, mode: shop.mode, blockers: run.blockers || [], warnings: run.warnings || [],
+    fix_attempt: run.fix_attempt, model: run.model || null, duration_ms: run.duration_ms ?? null,
+    input_tokens: run.input_tokens ?? null, output_tokens: run.output_tokens ?? null, cost_usd: run.cost_usd ?? null,
+    prompt_version: QA_PROMPT_VERSION, rules_version: QA_RULES_VERSION, ...extra,
+  });
+  // Logging never stops a deploy, but a missing table is loud in the Worker logs.
+  const log = async (r) => { try { await logRun(db, r); } catch (e) { console.error("qa_runs insert failed", e); } };
+  let attempt = 1;
+  try { attempt = await nextFixAttempt(db, shop.slug); } catch (e) { console.error("qa_runs read failed", e); }
+
+  // 1. Re-submit of a blocked run with some blockers marked as false positives.
+  if (f.qa_run_id) {
+    let fps;
+    try { fps = JSON.parse(f.false_positives || "[]"); } catch { return json({ error: "false_positives must be JSON." }, 400); }
+    let prev;
+    try { prev = await getRun(db, f.qa_run_id); } catch (e) { console.error(e); }
+    if (!prev || prev.shop_slug !== shop.slug || prev.result !== "blocked") {
+      return json({ error: "That QA report wasn't found for this shop. Deploy again to re-run QA." }, 409);
+    }
+    if (prev.html_sha256 !== run.html_sha256) {
+      return json({ error: "The page changed since that QA report. Deploy again to re-run QA on the new page." }, 409);
+    }
+    if (Date.now() - Date.parse(prev.timestamp) > 24 * 3600 * 1000) {
+      return json({ error: "That QA report is over a day old. Deploy again to re-run QA." }, 409);
+    }
+    const after = applyFalsePositives(prev.blockers, prev.warnings, fps);
+    // Each mark is logged on the blocked run straight away, published or not.
+    try {
+      await db.prepare("UPDATE qa_runs SET false_positives = ? WHERE id = ?").bind(JSON.stringify(after.false_positives), prev.id).run();
+    } catch (e) { console.error("qa_runs fp update failed", e); }
+    Object.assign(run, { id: prev.id, mode: prev.mode, blockers: after.blockers, warnings: after.warnings, fix_attempt: prev.fix_attempt });
+    if (after.blockers.length) {
+      return json({ error: "QA found blockers. Nothing was published.", qa_blocked: true, qa: qaOut({ false_positives: after.false_positives, reused: true }) }, 422);
+    }
+    Object.assign(run, {
+      id: crypto.randomUUID(), result: "false_positive_override", qa_status: "reused",
+      false_positives: after.false_positives, warnings_acknowledged: true, model: prev.model,
+    });
+    return publishShop(env, shop, run, log, qaOut({ false_positives: after.false_positives, reused: true }));
+  }
+
+  // 2. "Override & deploy" after QA was unavailable.
+  if (f.qa_override === "1" || f.qa_override === "true") {
+    Object.assign(run, { result: "overridden", qa_status: "override", fix_attempt: attempt });
+    return publishShop(env, shop, run, log, qaOut({ skipped: true, notice: "Published without QA (override)." }));
+  }
+
+  // 3. No key yet: QA is off, the deploy works as it did before QA existed.
+  if (!env.ANTHROPIC_API_KEY) {
+    Object.assign(run, { result: "published", qa_status: "skipped_no_key", fix_attempt: attempt });
+    return publishShop(env, shop, run, log, qaOut({
+      skipped: true,
+      notice: "QA is OFF: the ANTHROPIC_API_KEY secret isn't set on the itabs-upload Worker, so this page was published without a QA check.",
+    }));
+  }
+
+  // 4. QA.
+  run.fix_attempt = attempt;
+  let qa;
+  try {
+    qa = await runQa(env, shop.html, shop.mode);
+  } catch (e) {
+    const msg = e instanceof QaError ? e.message : "QA failed: " + (e && e.message);
+    if (!(e instanceof QaError)) console.error("qa crashed", e);
+    Object.assign(run, { result: "qa_unavailable", qa_status: "unavailable", error: msg, model: QA_MODEL, ...(e && e.usage) });
+    await log(run);
+    console.log("qa unavailable", shop.slug, msg);
+    return json({ error: "QA unavailable", qa_unavailable: true, detail: msg, qa: qaOut() }, 503);
+  }
+  Object.assign(run, {
+    blockers: qa.blockers, warnings: qa.warnings, model: qa.model, duration_ms: qa.duration_ms,
+    input_tokens: qa.input_tokens, output_tokens: qa.output_tokens, cost_usd: qa.cost_usd, qa_status: "ok",
+  });
+  console.log("qa", shop.slug, shop.mode, `${qa.blockers.length} blockers, ${qa.warnings.length} warnings`,
+    `${qa.duration_ms}ms`, `${qa.input_tokens}+${qa.output_tokens} tok`, `$${qa.cost_usd}`);
+
+  if (qa.blockers.length) {
+    run.result = "blocked";
+    await log(run);
+    return json({ error: "QA found blockers. Nothing was published.", qa_blocked: true, qa: qaOut() }, 422);
+  }
+  Object.assign(run, { result: "published", warnings_acknowledged: qa.warnings.length > 0 });
+  return publishShop(env, shop, run, log, qaOut());
+}
+
+// The deploy as it was before QA: venue in D1, then the page in R2.
+async function publishShop(env, shop, run, log, qa) {
   // Venue first: if D1 fails, nothing has gone live.
   let venue;
   try {
     venue = await upsertVenue(env.ORDERS_DB, shop);
   } catch (e) {
     console.error("venue upsert failed", e);
-    return json({ error: "Couldn't register the venue on the staff screen. Nothing was changed on the page." }, 502);
+    return json({ error: "Couldn't register the venue on the staff screen. Nothing was changed on the page.", qa }, 502);
   }
   const existed = await env.IMAGES.head(pageKey(shop.slug));
   const deployedAt = new Date().toISOString();
@@ -186,6 +307,7 @@ async function deploy(request, env) {
     httpMetadata: { contentType: "text/html; charset=utf-8" },
     customMetadata: { name: shop.name, phone: shop.phone, deployed_at: deployedAt },
   });
+  await log(run);
 
   const out = {
     ...deployUrls(shop.slug),
@@ -197,9 +319,10 @@ async function deploy(request, env) {
     bytes: shop.bytes,
     deployed_at: deployedAt,
     warnings: pageWarnings(shop),
+    qa,
   };
   if (venue.staffPin) out.staff_pin = venue.staffPin;
-  console.log("deployed", shop.slug, out.page, out.venue, shop.bytes);
+  console.log("deployed", shop.slug, out.page, out.venue, shop.bytes, run.result);
   return json(out, existed ? 200 : 201);
 }
 

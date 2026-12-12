@@ -7,13 +7,28 @@
 # /api/deploy also registers the venue in the itabs-orders D1 (venues table), so
 # the page's orders show on orders.itabs.co/v/<slug>.
 #
+# /api/deploy runs a QA check (Claude Haiku, src/qa.js) before anything goes live,
+# and logs every attempt in the D1 table qa_runs (migrations/0001_qa_runs.sql).
+#
 # Deploy by hand from this folder: npx wrangler deploy
-# Secret (dashboard or `npx wrangler secret put UPLOAD_PIN`): UPLOAD_PIN
+# Secrets (dashboard or `npx wrangler secret put <NAME>`):
+#   UPLOAD_PIN         the deploy/upload PIN
+#   ANTHROPIC_API_KEY  for the QA step; without it deploys go live unchecked, with a warning
 name = "itabs-upload"
 main = "src/index.js"
 account_id = "3b9bce36bb081555fd897654988084cc"
 compatibility_date = "2026-11-01"
 workers_dev = true
+
+# Stamps the git SHAs of qa-prompt.md / qa-rules.md into src/qa-version.js.
+[build]
+command = "node scripts/qa-version.mjs"
+
+# qa-prompt.md and qa-rules.md are imported as text.
+[[rules]]
+type = "Text"
+globs = ["**/*.md"]
+fallthrough = true
 
 routes = [{ pattern = "click.itabs.co", custom_domain = true }]
 

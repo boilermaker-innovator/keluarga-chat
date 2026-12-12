@@ -6,7 +6,8 @@ One Cloudflare Worker for everything on **click.itabs.co**:
 |---|---|
 | `/upload` | PIN-gated photo uploader → `images.itabs.co/<file>.jpg` |
 | `/deploy` | PIN-gated form: put a shop page live from your phone (same PIN) |
-| `POST /api/deploy` | the endpoint behind `/deploy`, for Muse to call directly |
+| `POST /api/deploy` | the endpoint behind `/deploy`, for Muse to call directly. Runs a QA check first |
+| `GET /api/qa-report` | PIN-gated QA stats for the last 7 days |
 | `/<slug>` | a deployed shop page |
 | `/<slug>/test-order` | one button that sends a $0 `ITX-` test order for that shop |
 | `/<slug>/print` | printable QR poster: A4 poster, or `?size=a5` for a counter card. Public, no PIN |
@@ -31,6 +32,9 @@ Fields, as multipart/form-data or JSON:
 | `phone` | shop phone, e.g. `08 9455 1234` (the "Sorry, please call" line) |
 | `html` | the page: a file, or the HTML as text |
 | `staff_pin` | optional, 4-12 digits: sets the staff screen PIN |
+| `mode` | `live` (default) or `demo`: which "DEMO label" rule QA applies |
+| `qa_override` | `1`: publish without QA (the form's "Override & deploy" when QA is unavailable) |
+| `qa_run_id` + `false_positives` | re-send a blocked page with blockers marked as false positives: `[{"index": 0, "reason": "one line"}]` |
 
 ```bash
 curl -X POST https://click.itabs.co/api/deploy \
@@ -59,6 +63,44 @@ Reply (201 for a new page, 200 when it overwrote one):
 - Errors come back as `{ "error": "..." }`: 401 wrong PIN, 429 too many wrong PINs, 400 bad field, 413 over 5 MB, 502 D1 failed (in which case the page wasn't changed).
 - Reserved slugs: `upload`, `deploy`, `api`, `images`, `admin`, `v`, `static`, `assets`, `test-order`, `print`. `/mamas` serves the bundled Mama's page unless a page is deployed as `mamas`.
 
+## QA check (before anything goes live)
+
+After the fields check out and **before** D1 or R2 is touched, `/api/deploy` sends the page to Claude Haiku (`claude-haiku-5-5`) with [`qa-prompt.md`](qa-prompt.md), [`qa-rules.md`](qa-rules.md) and the mode. Code: `src/qa.js`.
+
+| QA says | What happens | HTTP |
+|---|---|---|
+| any blocker | **nothing is published**; the report comes back as `qa` with `qa_blocked: true` | 422 |
+| warnings only | published; warnings shown under the links | 200/201 |
+| clean | published as before | 200/201 |
+| call failed / over 15 s | `{ "error": "QA unavailable", "detail": ... }`, nothing published; the form offers **Override & deploy** | 503 |
+| no `ANTHROPIC_API_KEY` secret | published **without QA**; `qa.notice` says QA is off | 200/201 |
+
+- Blockers can only use blocker ids from `qa-rules.md` (enforced with a JSON schema, then checked again in code). Anything else becomes a warning; unknown ids become `uncatalogued`.
+- A code check backs up `dead-anchor`: an `<a href="#x">` where nothing in the page defines `x`.
+- **Mark as false positive** (form) re-sends the same page with `qa_run_id`, so QA isn't called again. The page must be byte-identical and the report under a day old. When the last blocker is marked, the form asks **Override & publish**.
+- **Copy fix message for Muse** builds one message from the open blockers.
+- Pages over 400K characters (after inline images are stripped) come back as "QA unavailable" rather than being half-read.
+- Cost: Haiku 5.5 is $0.10 per million input tokens and $0.50 per million output tokens. A 50 KB page is about 15K input tokens, so a call costs about 0.2¢. Each call's tokens and cost are in `qa_runs` and in the reply's `qa`.
+
+To change what QA checks, edit `qa-prompt.md` / `qa-rules.md`, commit, deploy. Each `qa_runs` row records `qa-prompt.md@<sha>` / `qa-rules.md@<sha>` (stamped at build by `scripts/qa-version.mjs`; `-dirty` means uncommitted edits were deployed).
+
+### `qa_runs` (itabs-orders D1)
+
+One row per attempt: `id, shop_slug, timestamp, mode, blockers, warnings, result, fix_attempt, qa_prompt_version, qa_rules_version`, plus `qa_status, false_positives, warnings_acknowledged, html_sha256, model, duration_ms, input_tokens, output_tokens, cost_usd, error`. Schema: [`migrations/0001_qa_runs.sql`](migrations/0001_qa_runs.sql).
+
+- `result`: `blocked`, `published`, `overridden` (QA skipped by override), `false_positive_override`, or `qa_unavailable` (the call failed; nothing published).
+- `fix_attempt`: 1 + the slug's blocked runs since it last went live. A false-positive re-send keeps the attempt number of the run it re-sends.
+
+### `GET /api/qa-report`
+
+Header `x-upload-pin`. Last 7 days: `top_blockers` and `top_false_positives` (top 5 with counts), `clean_on_first_try_pct` (first attempts with no blockers **and** no warnings), `no_blockers_on_first_try_pct`, `avg_fix_attempts_per_shop` (attempt number each shop went live on), plus results, spend and average QA time.
+
+```bash
+curl -s https://click.itabs.co/api/qa-report -H "x-upload-pin: $PIN"
+```
+
+Test on Koko's Kitchen (demo, then live): `UPLOAD_PIN=... bash scripts/qa-koko-test.sh`.
+
 ## QR poster: `/<slug>/print`
 
 Shows the shop name, "Order ahead — scan here", a QR code for `click.itabs.co/<slug>`, the link as text, "Or call <phone>" and "Powered by iTabs". Buttons at the top switch between **A4 poster** and **A5 counter card** and print. They're hidden on paper, and each size prints as exactly one page with no margins. The QR code is drawn on the server as SVG (`qrcode-generator`, error correction M), so it's sharp at any size and needs no scripts.
@@ -67,4 +109,10 @@ Name and phone come from the last deploy of that slug. A venue that's only in th
 
 ## Deploying the Worker
 
-From this folder: `npm install`, then `npx wrangler deploy` (needs a Cloudflare token with Workers, R2 and D1 edit). The secret `UPLOAD_PIN` is kept between deploys.
+From this folder: `npm install`, then `npx wrangler deploy` (needs a Cloudflare token with Workers, R2 and D1 edit). Secrets `UPLOAD_PIN` and `ANTHROPIC_API_KEY` are kept between deploys:
+
+```bash
+npx wrangler secret put ANTHROPIC_API_KEY
+```
+
+First time only, create the `qa_runs` table: `npx wrangler d1 execute itabs-orders --remote --file migrations/0001_qa_runs.sql`.

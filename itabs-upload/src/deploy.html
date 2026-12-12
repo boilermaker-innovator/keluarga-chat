@@ -59,6 +59,22 @@
   .pinbox .v { font: 700 28px/1.2 ui-monospace, Menlo, monospace; letter-spacing: .15em; }
   .warns { margin: 14px 0 0; padding: 12px 14px 12px 32px; border-radius: 12px; background: #fff8e1;
     color: var(--warn); font-size: 15px; }
+  .qa { margin-top: 16px; }
+  .qa h2 { font-size: 19px; margin: 0 0 6px; color: var(--bad); }
+  .qa h3 { font-size: 16px; margin: 16px 0 8px; }
+  .qa h3.b { color: var(--bad); } .qa h3.w { color: var(--warn); }
+  .qa ol { margin: 0; padding: 0; list-style: none; }
+  .qa li { border-radius: 12px; padding: 12px 14px; margin-bottom: 8px; font-size: 15px; }
+  .qa li.b { background: #fdecea; border: 1px solid #f3b8b1; }
+  .qa li.w { background: #fff8e1; border: 1px solid #f0dc9a; }
+  .qa .id { font: 700 13px/1.3 ui-monospace, Menlo, monospace; }
+  .qa .where { color: var(--muted); margin-top: 4px; word-break: break-word; }
+  .qa .fix { margin-top: 4px; }
+  .qa .fp { margin-top: 8px; background: none; border: 1px solid #c9a39e; border-radius: 10px;
+    padding: 10px 12px; min-height: 44px; font: inherit; font-size: 14px; cursor: pointer; color: var(--ink); }
+  .qa .tag { display: inline-block; font-size: 12px; padding: 1px 6px; border-radius: 6px; background: #eeece7; color: var(--muted); margin-left: 6px; }
+  .qa .meta { color: var(--muted); font-size: 13px; margin-top: 14px; }
+  .notice { margin: 14px 0 0; padding: 12px 14px; border-radius: 12px; background: #fdecea; color: var(--bad); font-size: 15px; }
   details { margin-top: 16px; }
   summary { cursor: pointer; color: var(--muted); font-size: 15px; }
   [hidden] { display: none !important; }
@@ -109,6 +125,14 @@
         </div>
         <textarea id="paste" placeholder="<!DOCTYPE html>…" hidden spellcheck="false"></textarea>
       </div>
+      <div class="field">
+        <label>Page type</label>
+        <div class="tabs" role="group" aria-label="Page type">
+          <button type="button" id="modeLive" aria-pressed="true">Live shop</button>
+          <button type="button" id="modeDemo" aria-pressed="false">Demo pitch page</button>
+        </div>
+        <p class="hint" id="modeHint">QA blocks any "DEMO" label in the hero.</p>
+      </div>
       <details>
         <summary>Staff screen PIN (optional)</summary>
         <div class="field">
@@ -121,6 +145,28 @@
       <p id="status" role="status" aria-live="polite"></p>
     </form>
 
+    <div id="qaUnavailable" class="card qa" hidden>
+      <h2>QA unavailable</h2>
+      <p id="qaUnavailDetail" class="hint"></p>
+      <p class="hint">The page was not published. You can try again, or publish it without a QA check.</p>
+      <div class="row"><button class="btn accent" id="qaOverride" type="button">Override &amp; deploy</button></div>
+      <div class="row"><button class="btn ghost" id="qaRetry" type="button">Try QA again</button></div>
+      <div class="row"><button class="btn ghost qaBack" type="button">Back to the form</button></div>
+    </div>
+
+    <div id="qaReport" class="card qa" hidden>
+      <h2 id="qaTitle">Not published: QA found blockers</h2>
+      <p class="hint" id="qaSub"></p>
+      <h3 class="b" id="qaBTitle">Blockers</h3>
+      <ol id="qaBlockers"></ol>
+      <h3 class="w" id="qaWTitle">Warnings</h3>
+      <ol id="qaWarnings"></ol>
+      <div class="row"><button class="btn accent" id="copyFix" type="button">Copy fix message for Muse</button></div>
+      <p class="hint" id="copyOk" hidden>Copied. Paste it to Muse, then deploy the fixed HTML.</p>
+      <div class="row"><button class="btn ghost qaBack" type="button">Back to the form</button></div>
+      <div class="meta" id="qaMeta"></div>
+    </div>
+
     <div id="result" class="card" hidden>
       <h2 id="resTitle">Live</h2>
       <div class="out"><div class="k">Shop page</div><a id="liveUrl" target="_blank" rel="noopener"></a></div>
@@ -131,7 +177,13 @@
         <div class="k">Staff screen PIN, shown once. Write it down.</div>
         <div class="v" id="staffPinOut"></div>
       </div>
+      <div class="notice" id="qaNotice" hidden></div>
+      <div id="qaWarnBox" class="qa" hidden>
+        <h3 class="w">QA warnings (published anyway)</h3>
+        <ol id="qaWarns"></ol>
+      </div>
       <ul class="warns" id="warns" hidden></ul>
+      <div class="meta hint" id="resQaMeta"></div>
       <div class="row"><button class="btn ghost" id="again" type="button">Deploy another</button></div>
     </div>
   </section>
@@ -189,14 +241,32 @@
     $("fileName").textContent = f ? f.name + " · " + Math.round(f.size / 1024) + " KB" : "No file chosen";
   });
 
+  // Live shop | Demo pitch page.
+  let pageMode = "live";
+  function setPageMode(m) {
+    pageMode = m;
+    $("modeLive").setAttribute("aria-pressed", m === "live");
+    $("modeDemo").setAttribute("aria-pressed", m === "demo");
+    $("modeHint").textContent = m === "live"
+      ? 'QA blocks any "DEMO" label in the hero.'
+      : 'QA blocks the page if the hero has no "DEMO" label.';
+  }
+  $("modeLive").addEventListener("click", () => setPageMode("live"));
+  $("modeDemo").addEventListener("click", () => setPageMode("demo"));
+
   function status(text, bad) { $("status").textContent = text; $("status").className = bad ? "bad" : ""; }
 
-  $("deployForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
+  // The last submission, kept so the QA buttons can re-send the same page.
+  let last = null;      // { fields: FormData }
+  let blocked = null;   // the blocked QA report: { run_id, blockers, warnings, ... }
+  let fps = [];         // [{ index, reason }] marked on the blocked report
+
+  function buildForm() {
     const fd = new FormData();
     fd.append("name", $("name").value.trim());
     fd.append("slug", slugify($("slug").value));
     fd.append("phone", $("phone").value.trim());
+    fd.append("mode", pageMode);
     if ($("staffPin").value.trim()) fd.append("staff_pin", $("staffPin").value.trim());
     if (mode === "file") {
       const f = $("file").files[0];
@@ -207,22 +277,153 @@
       fd.append("html", $("paste").value);
     }
     if (!fd.get("name") || !fd.get("slug") || !fd.get("phone")) return status("Fill in shop name, web link and phone.", true);
+    return fd;
+  }
 
+  function withExtra(extra) {
+    const fd = new FormData();
+    for (const [k, v] of last) fd.append(k, v);
+    for (const k in extra) fd.set(k, extra[k]);
+    return fd;
+  }
+
+  async function send(fd, label) {
     $("go").disabled = true;
-    status("Deploying…");
+    status(label);
+    showOnly(null);
     try {
       const r = await fetch("/api/deploy", { method: "POST", headers: { "x-upload-pin": getPin() }, body: fd });
       const d = await r.json().catch(() => ({}));
       if (r.status === 401) { setPin(""); show(); throw new Error("Wrong PIN. Enter it again."); }
+      if (r.status === 422 && d.qa_blocked) { status(""); return showBlocked(d.qa); }
+      if (r.status === 503 && d.qa_unavailable) { status(""); return showUnavailable(d); }
       if (!r.ok) throw new Error(d.error || ("Deploy failed (" + r.status + ")."));
       showResult(d);
       status("");
     } catch (err) {
+      showOnly("deployForm");
       status(err.message, true);
     } finally {
       $("go").disabled = false;
     }
+  }
+
+  $("deployForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const fd = buildForm();
+    if (!fd) return;
+    last = fd; blocked = null; fps = [];
+    send(fd, "Checking the page (QA)…");
   });
+
+  function showOnly(id) {
+    for (const x of ["deployForm", "qaReport", "qaUnavailable", "result"]) $(x).hidden = x !== id;
+    if (id) window.scrollTo(0, 0);
+  }
+  document.querySelectorAll(".qaBack").forEach((b) => b.addEventListener("click", () => { showOnly("deployForm"); status(""); }));
+
+  // ---- QA unavailable ----
+  function showUnavailable(d) {
+    $("qaUnavailDetail").textContent = d.detail || "";
+    showOnly("qaUnavailable");
+  }
+  $("qaOverride").addEventListener("click", () => {
+    if (!confirm("Publish this page without a QA check?")) return;
+    send(withExtra({ qa_override: "1" }), "Publishing without QA…");
+  });
+  $("qaRetry").addEventListener("click", () => send(withExtra({}), "Checking the page (QA)…"));
+
+  // ---- QA blocked ----
+  function item(f, cls) {
+    const li = document.createElement("li"); li.className = cls;
+    const id = document.createElement("div"); id.className = "id"; id.textContent = f.id;
+    if (f.false_positive) { const t = document.createElement("span"); t.className = "tag"; t.textContent = "false positive"; id.appendChild(t); }
+    const where = document.createElement("div"); where.className = "where"; where.textContent = "Where: " + f.where;
+    const fix = document.createElement("div"); fix.className = "fix";
+    fix.textContent = f.false_positive ? "Marked as false positive: " + f.reason : "Fix: " + f.fix;
+    li.append(id, where, fix);
+    return li;
+  }
+  function list(id, items, cls, withFp) {
+    const ol = $(id); ol.textContent = "";
+    items.forEach((f) => {
+      const li = item(f, cls);
+      if (withFp) {
+        const b = document.createElement("button"); b.type = "button"; b.className = "fp";
+        b.textContent = "Mark as false positive";
+        b.addEventListener("click", () => markFalsePositive(f._index));
+        li.appendChild(b);
+      }
+      ol.appendChild(li);
+    });
+  }
+  function qaMeta(qa) {
+    const bits = [];
+    if (qa.fix_attempt) bits.push("Attempt " + qa.fix_attempt);
+    bits.push(qa.mode === "demo" ? "Demo pitch page" : "Live shop");
+    if (qa.duration_ms != null && !qa.reused) bits.push((qa.duration_ms / 1000).toFixed(1) + "s");
+    if (qa.cost_usd != null && !qa.reused) bits.push("$" + Number(qa.cost_usd).toFixed(4));
+    if (qa.rules_version) bits.push(qa.rules_version);
+    return bits.join(" · ");
+  }
+  function showBlocked(qa) {
+    // Blockers keep their index in the original report, so marks can point at them.
+    if (!blocked || blocked.run_id !== qa.run_id) {
+      blocked = { ...qa, blockers: qa.blockers.map((b, i) => ({ ...b, _index: i })) };
+      fps = [];
+    }
+    const marked = new Set(fps.map((x) => x.index));
+    const open = blocked.blockers.filter((b) => !marked.has(b._index));
+    const downgraded = blocked.blockers.filter((b) => marked.has(b._index))
+      .map((b) => ({ ...b, false_positive: true, reason: fps.find((x) => x.index === b._index).reason }));
+    const warns = [...blocked.warnings, ...downgraded];
+    $("qaSub").textContent = open.length + (open.length === 1 ? " blocker" : " blockers") + " to fix before this page can go live. Nothing was published.";
+    list("qaBlockers", open, "b", true);
+    list("qaWarnings", warns, "w", false);
+    $("qaWTitle").hidden = !warns.length;
+    $("copyOk").hidden = true;
+    $("qaMeta").textContent = qaMeta(qa);
+    showOnly("qaReport");
+  }
+  function fixMessage() {
+    const marked = new Set(fps.map((x) => x.index));
+    const open = blocked.blockers.filter((b) => !marked.has(b._index));
+    const name = last.get("name"), slug = last.get("slug");
+    const lines = [
+      "QA blocked the deploy of " + name + " (click.itabs.co/" + slug + ", " + (blocked.mode === "demo" ? "demo pitch page" : "live shop") + ").",
+      "Fix these " + open.length + " blocker" + (open.length === 1 ? "" : "s") + " and send back the full updated HTML:",
+      "",
+    ];
+    open.forEach((b, i) => {
+      lines.push((i + 1) + ". [" + b.id + "] " + b.fix);
+      lines.push("   Where: " + b.where);
+    });
+    lines.push("", "Change nothing else on the page.");
+    return lines.join("\n");
+  }
+  $("copyFix").addEventListener("click", async () => {
+    const text = fixMessage();
+    try { await navigator.clipboard.writeText(text); }
+    catch {
+      const t = document.createElement("textarea"); t.value = text; document.body.appendChild(t);
+      t.select(); document.execCommand("copy"); t.remove();
+    }
+    $("copyOk").hidden = false;
+  });
+  function markFalsePositive(index) {
+    const b = blocked.blockers[index];
+    const reason = (prompt("Why is \"" + b.id + "\" a false positive? (one line)") || "").trim();
+    if (!reason) return;
+    const next = fps.filter((x) => x.index !== index).concat([{ index, reason: reason.slice(0, 200) }]);
+    const left = blocked.blockers.length - next.length;
+    if (left === 0 && !confirm("No blockers left, only warnings. Override & publish this page?")) {
+      // Not publishing: keep the mark on screen. It's logged when the page is re-sent.
+      fps = next; return showBlocked(blocked);
+    }
+    fps = next;
+    send(withExtra({ qa_run_id: blocked.run_id, false_positives: JSON.stringify(fps) }),
+      left === 0 ? "Publishing…" : "Saving false positive…");
+  }
 
   function link(id, url) { $(id).href = url; $(id).textContent = url.replace(/^https:\/\//, ""); }
   function showResult(d) {
@@ -237,13 +438,18 @@
     w.textContent = "";
     (d.warnings || []).forEach((t) => { const li = document.createElement("li"); li.textContent = t; w.appendChild(li); });
     w.hidden = !(d.warnings || []).length;
-    $("deployForm").hidden = true;
-    $("result").hidden = false;
-    window.scrollTo(0, 0);
+    const qa = d.qa || {};
+    $("qaNotice").textContent = qa.notice || "";
+    $("qaNotice").hidden = !qa.notice;
+    const qw = $("qaWarns"); qw.textContent = "";
+    (qa.warnings || []).forEach((f) => qw.appendChild(item(f, "w")));
+    $("qaWarnBox").hidden = !(qa.warnings || []).length;
+    $("resQaMeta").textContent = qa.skipped ? "" : (qa.warnings && qa.warnings.length ? "" : "QA: clean. ") + qaMeta(qa);
+    blocked = null; fps = [];
+    showOnly("result");
   }
   $("again").addEventListener("click", () => {
-    $("result").hidden = true;
-    $("deployForm").hidden = false;
+    showOnly("deployForm");
     $("staffPin").value = "";
   });
 
