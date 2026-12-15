@@ -1,10 +1,9 @@
 # brew
 
-Private tool for Jon. It's live at https://itabs-brew.pages.dev/brew (Cloudflare Pages project `itabs-brew`, separate from every other page so no other page shares its browser storage).
+Private tool for Jon, live at https://itabs-brew.pages.dev/brew (Cloudflare Pages project `itabs-brew`, on its own address so no other page shares its browser storage).
 
-- `brew.html` is the page.
-- `_headers` tells search engines not to index it, and only lets it talk to GitHub (api.github.com and raw.githubusercontent.com).
-- `_redirects` sends `/` to `/brew`. `robots.txt` blocks crawlers.
+- `brew.html` is the page. Edit this file.
+- `build-worker.py` wraps brew.html in a tiny Pages function (`dist/_worker.js`) that serves it as `text/html` with the security headers: noindex, no framing, and it can only talk to GitHub (api.github.com, raw.githubusercontent.com). It also redirects `/` to `/brew` and serves robots.txt.
+- `deploy.sh` builds and deploys. It needs Cloudflare access (`CLOUDFLARE_API_TOKEN` with Pages edit, or a session where the Cloudflare credential is connected).
 
-Deploy: upload this folder to the `itabs-brew` Pages project (Cloudflare dashboard → Workers & Pages → itabs-brew → Create deployment → upload the `brew` folder).
 Rules sync to `boilermaker-innovator/itabs-brew-rules` / `rules.json`.
