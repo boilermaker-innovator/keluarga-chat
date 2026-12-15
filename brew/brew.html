@@ -1,0 +1,1319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<title>brew.itabs.co — Muse prompt generator</title>
+<meta name="claude:search" content="A private one-page form that turns shop details into a ready-to-paste prompt for building an ordering page. Pick the shop type, fill in basics, socials and menu sections, then copy the generated prompt. Saved rules sync between devices. Light cream form with navy buttons, like a mobile checklist.">
+<style>
+  :root {
+    color-scheme: light;
+    --cream: #FFF9EC;
+    --navy: #1F3A8A;
+    --green: #22C55E;
+    --red: #DC2626;
+    --amber: #92400E;
+    --amber-bg: #FEF3C7;
+    --ink: #1a1a1a;
+    --muted: #6b7280;
+    --border: #e5e7eb;
+  }
+  * { box-sizing: border-box; min-width: 0; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: var(--cream);
+    color: var(--ink);
+    padding: 0 16px 40px;
+    line-height: 1.5;
+    font-size: 16px;
+  }
+  .wrap { max-width: 640px; margin: 0 auto; }
+
+  /* Private banner + sticky status bar */
+  .private {
+    background: var(--amber-bg);
+    color: var(--amber);
+    font-size: 13px;
+    font-weight: 600;
+    text-align: center;
+    padding: 8px 12px;
+    margin: 0 -16px;
+  }
+  .statusbar {
+    position: sticky; top: 0; z-index: 50;
+    display: flex; align-items: center; gap: 8px;
+    background: rgba(255, 249, 236, 0.96);
+    backdrop-filter: blur(6px);
+    padding: 8px 0;
+    margin-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .statusbar .grow { flex: 1; }
+  .pill {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: white;
+    border: 1px solid var(--border);
+    white-space: nowrap;
+    transition: background 0.3s, color 0.3s;
+  }
+  .pill.saved { background: #DCFCE7; color: #166534; border-color: #BBF7D0; }
+  .sync-btn {
+    min-height: 44px; min-width: 44px;
+    padding: 0 14px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: white;
+    color: var(--navy);
+    font-weight: 600;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .sync-btn[disabled] { opacity: 0.6; }
+
+  header { text-align: center; margin: 16px 0 20px; }
+  h1 { color: var(--navy); margin: 0 0 4px; font-size: 28px; }
+  .tagline { color: var(--muted); margin: 0; font-size: 14px; }
+
+  .restore {
+    display: none;
+    background: white;
+    border: 2px solid var(--navy);
+    border-radius: 16px;
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+  .restore.show { display: block; }
+  .restore p { margin: 0 0 10px; font-size: 15px; }
+  .btn-row { display: flex; gap: 10px; }
+  .btn-row > * { flex: 1; margin-top: 0 !important; }
+
+  .card {
+    background: white;
+    border-radius: 16px;
+    padding: 20px;
+    margin-bottom: 16px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+  }
+  .card h2 { margin: 0 0 12px; font-size: 17px; color: var(--navy); }
+  .hint { font-size: 13px; color: var(--muted); margin-top: 0; }
+
+  label {
+    display: block;
+    font-size: 14px;
+    font-weight: 600;
+    margin-bottom: 6px;
+    color: var(--ink);
+  }
+  .req { color: var(--red); font-weight: 700; }
+  input, select, textarea {
+    width: 100%;
+    min-height: 50px;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    font-size: 16px;
+    font-family: inherit;
+    background: white;
+    color: var(--ink);
+    margin-bottom: 14px;
+  }
+  textarea { min-height: 90px; resize: vertical; }
+  input:focus, select:focus, textarea:focus {
+    outline: none;
+    border-color: var(--navy);
+    box-shadow: 0 0 0 3px rgba(31, 58, 138, 0.15);
+  }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .row > * { flex: 1 1 140px; }
+
+  /* Shop type picker */
+  .types {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .types input { position: absolute; opacity: 0; width: 1px; height: 1px; min-height: 0; margin: 0; }
+  .types label {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    min-height: 64px;
+    margin: 0;
+    border: 2px solid var(--border);
+    border-radius: 12px;
+    background: white;
+    font-size: 14px;
+    cursor: pointer;
+    text-align: center;
+    user-select: none;
+  }
+  .types label span { font-size: 22px; line-height: 1.1; }
+  .types input:checked + label { border-color: var(--navy); background: #EEF2FF; color: var(--navy); }
+  .types input:focus-visible + label { box-shadow: 0 0 0 3px rgba(31, 58, 138, 0.3); }
+  .type-rules {
+    font-size: 13px;
+    color: var(--muted);
+    background: var(--cream);
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin: -4px 0 14px;
+  }
+  .type-rules:empty { display: none; }
+  .type-rules ul { margin: 4px 0 0; padding-left: 18px; }
+
+  /* Demo switch */
+  .switch {
+    display: flex; align-items: center; gap: 14px;
+    min-height: 56px;
+    cursor: pointer;
+    margin: 0;
+  }
+  .switch input { position: absolute; opacity: 0; width: 1px; height: 1px; min-height: 0; margin: 0; }
+  .switch .track {
+    flex: none;
+    width: 56px; height: 32px;
+    border-radius: 999px;
+    background: #d1d5db;
+    position: relative;
+    transition: background 0.2s;
+  }
+  .switch .track::after {
+    content: "";
+    position: absolute; top: 3px; left: 3px;
+    width: 26px; height: 26px;
+    border-radius: 50%;
+    background: white;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.25);
+    transition: transform 0.2s;
+  }
+  .switch input:checked + .track { background: var(--green); }
+  .switch input:checked + .track::after { transform: translateX(24px); }
+  .switch input:focus-visible + .track { box-shadow: 0 0 0 3px rgba(31, 58, 138, 0.3); }
+  .switch .txt { font-weight: 600; font-size: 16px; }
+  .switch .txt small { display: block; font-weight: 400; color: var(--muted); font-size: 13px; }
+
+  /* Repeaters */
+  .mood-row {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    margin-bottom: 8px;
+  }
+  .mood-row input { margin-bottom: 0; flex: 1; }
+  .remove {
+    flex: none;
+    min-width: 48px; min-height: 50px;
+    background: #fee;
+    color: var(--red);
+    border: none;
+    border-radius: 10px;
+    cursor: pointer;
+    font-weight: 700;
+    font-size: 18px;
+  }
+  .section-block {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+    margin-bottom: 10px;
+  }
+  .section-head { display: flex; gap: 8px; }
+  .section-head input { flex: 1; }
+  .section-block textarea { margin-bottom: 0; min-height: 110px; }
+  .add-mood {
+    background: transparent;
+    border: 1px dashed #c7cbd1;
+    color: var(--muted);
+    min-height: 50px;
+    border-radius: 12px;
+    width: 100%;
+    cursor: pointer;
+    font-size: 15px;
+  }
+
+  .btn {
+    display: block;
+    width: 100%;
+    min-height: 54px;
+    background: var(--navy);
+    color: white;
+    border: none;
+    padding: 14px;
+    border-radius: 12px;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+    margin-top: 8px;
+    font-family: inherit;
+  }
+  .btn.secondary { background: var(--green); }
+  .btn.ghost { background: transparent; color: var(--navy); border: 1px solid var(--border); }
+  .btn.danger { background: var(--red); }
+  .btn:focus-visible, .sync-btn:focus-visible, .add-mood:focus-visible, .remove:focus-visible, .linkish:focus-visible {
+    outline: 3px solid rgba(31, 58, 138, 0.4); outline-offset: 2px;
+  }
+
+  .output {
+    background: #0f172a;
+    color: #e2e8f0;
+    border-radius: 12px;
+    padding: 16px;
+    margin-top: 12px;
+    font-family: "SF Mono", Monaco, Consolas, monospace;
+    font-size: 13px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 60vh;
+    overflow-y: auto;
+  }
+  .output-wrap { display: none; margin-top: 16px; }
+  .output-wrap.show { display: block; }
+
+  .sync-line { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
+  .sync-warn {
+    display: none;
+    font-size: 13px;
+    color: var(--amber);
+    background: var(--amber-bg);
+    border-radius: 10px;
+    padding: 8px 12px;
+    margin-top: 10px;
+  }
+  .sync-warn.show { display: block; }
+  .linkish {
+    background: none; border: none; padding: 0;
+    color: var(--navy); text-decoration: underline;
+    font-size: inherit; font-family: inherit; cursor: pointer;
+    min-height: 32px;
+  }
+
+  .modal-bg {
+    display: none;
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.5);
+    z-index: 100;
+    align-items: flex-end; justify-content: center;
+    padding: 12px;
+  }
+  .modal-bg.show { display: flex; }
+  @media (min-width: 600px) { .modal-bg { align-items: center; } }
+  .modal {
+    background: white;
+    border-radius: 16px;
+    padding: 20px;
+    max-width: 480px; width: 100%;
+    max-height: 85vh;
+    overflow-y: auto;
+  }
+  .modal h2 { margin-top: 0; color: var(--navy); font-size: 19px; }
+  .modal ul { padding-left: 20px; }
+  .modal li { margin-bottom: 4px; font-weight: 600; }
+  .stored-rule {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 10px;
+    background: var(--cream);
+    border-radius: 8px;
+    margin-bottom: 8px;
+    font-size: 14px;
+  }
+  .stored-rule .text { flex: 1; }
+  .stored-rule .tag { font-size: 11px; color: var(--amber); display: block; }
+  .stored-rule button {
+    flex: none;
+    min-width: 44px; min-height: 44px;
+    background: transparent;
+    color: var(--red);
+    border: none;
+    cursor: pointer;
+    font-weight: 700;
+    font-size: 20px;
+  }
+  .empty { color: var(--muted); font-size: 14px; text-align: center; padding: 20px 0; }
+
+  .flash {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--ink);
+    color: white;
+    padding: 10px 18px;
+    border-radius: 999px;
+    font-size: 14px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s;
+    z-index: 200;
+    max-width: calc(100% - 32px);
+    text-align: center;
+  }
+  .flash.show { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+
+<div class="private">🔒 Private tool — do not share this URL. Token is stored in this browser.</div>
+
+<div class="wrap">
+
+<div class="statusbar">
+  <span class="pill" id="draftPill">Draft not saved yet</span>
+  <span class="grow"></span>
+  <span id="lastSynced" style="white-space:nowrap;">Last synced: never</span>
+  <button type="button" class="sync-btn" id="syncBtn" aria-label="Sync rules from GitHub">⟳ Sync</button>
+</div>
+
+<header>
+  <h1>☕ brew.itabs.co</h1>
+  <p class="tagline">Fill the form. Get a Muse prompt with all the rules baked in.</p>
+</header>
+
+<div class="restore" id="restoreBox" role="region" aria-label="Saved draft">
+  <p id="restoreText">You have a saved draft.</p>
+  <div class="btn-row">
+    <button type="button" class="btn" id="restoreYes">Restore draft</button>
+    <button type="button" class="btn ghost" id="restoreNo">Start fresh</button>
+  </div>
+</div>
+
+<form id="brewForm" autocomplete="off">
+
+<div class="card">
+  <h2>Paste from Muse researcher ✨</h2>
+  <p class="hint">
+    Paste what Muse sent back from "look up [shop + city]" and the fields below fill in automatically.
+  </p>
+  <textarea id="pasteBox" placeholder="Name: Ritmo Drive Thru&#10;Type: drive-thru cafe&#10;Address: 782 Ballarat Rd...&#10;Phone: (03) 8382 2933&#10;..." style="min-height:110px;"></textarea>
+  <button type="button" class="btn secondary" id="fillFromPaste">⚡ Fill form from paste</button>
+  <button type="button" class="btn ghost" id="loadDemo">👀 Try with demo data (Ritmo Drive Thru)</button>
+</div>
+
+<div class="card">
+  <h2>Mode</h2>
+  <label class="switch" for="demoMode">
+    <input type="checkbox" id="demoMode" checked>
+    <span class="track" aria-hidden="true"></span>
+    <span class="txt">Demo mode <span id="demoState">ON</span>
+      <small id="demoHint">Private demo for Jon — "Demo" ribbon, orders to Jon's WhatsApp, no contact with the shop.</small>
+    </span>
+  </label>
+</div>
+
+<div class="card">
+  <h2>Shop basics</h2>
+  <label for="name">Shop name <span class="req">*</span></label>
+  <input type="text" id="name" placeholder="Ritmo Drive Thru">
+
+  <label id="typeLabel">Shop type <span class="req">*</span></label>
+  <div class="types" role="radiogroup" aria-labelledby="typeLabel" id="typePicker">
+    <input type="radio" name="shopType" id="t-cafe" value="cafe"><label for="t-cafe"><span>☕</span>Cafe</label>
+    <input type="radio" name="shopType" id="t-florist" value="florist"><label for="t-florist"><span>💐</span>Florist</label>
+    <input type="radio" name="shopType" id="t-butcher" value="butcher"><label for="t-butcher"><span>🥩</span>Butcher</label>
+    <input type="radio" name="shopType" id="t-takeaway" value="takeaway"><label for="t-takeaway"><span>🍟</span>Takeaway</label>
+    <input type="radio" name="shopType" id="t-other" value="other"><label for="t-other"><span>🏪</span>Other</label>
+  </div>
+  <div class="type-rules" id="typeRules"></div>
+
+  <label for="typeDetail">Type detail <span style="font-weight:400; color:var(--muted);">(optional)</span></label>
+  <input type="text" id="typeDetail" placeholder="e.g. drive-thru cafe, fish &amp; chip shop">
+
+  <label for="address">Address</label>
+  <input type="text" id="address" placeholder="782 Ballarat Rd, Deer Park VIC 3023">
+
+  <div class="row">
+    <div>
+      <label for="phone">Phone <span class="req">*</span></label>
+      <input type="tel" id="phone" placeholder="(03) 8382 2933">
+    </div>
+    <div>
+      <label for="phoneSource">Phone source</label>
+      <select id="phoneSource">
+        <option>Facebook</option>
+        <option>Instagram</option>
+        <option>Google</option>
+        <option>Own website</option>
+      </select>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Socials &amp; existing ordering</h2>
+  <label for="instagram">Instagram handle (without @)</label>
+  <input type="text" id="instagram" placeholder="ritmodrivethru" autocapitalize="off">
+
+  <label for="facebook">Facebook page URL or name</label>
+  <input type="text" id="facebook" placeholder="Ritmo drive thru">
+
+  <label for="doordash">DoorDash URL (leave blank if none)</label>
+  <input type="url" id="doordash" placeholder="">
+
+  <label for="ubereats">Uber Eats URL (leave blank if none)</label>
+  <input type="url" id="ubereats" placeholder="">
+</div>
+
+<div class="card">
+  <h2>Menu sections <span class="req">*</span></h2>
+  <p class="hint">At least one section with items. One item per line — add a price if you have it, e.g. "Flat white — $5.00".</p>
+  <div id="sectionList"></div>
+  <button type="button" class="add-mood" id="addSection">+ Add section</button>
+</div>
+
+<div class="card">
+  <h2>Mood photo links</h2>
+  <p class="hint">
+    For each mood photo (no price), link it to a menu category so tap scrolls there.
+  </p>
+  <div id="moodList"></div>
+  <button type="button" class="add-mood" id="addMood">+ Add mood link</button>
+</div>
+
+<div class="card">
+  <h2>Orders</h2>
+  <label for="whatsapp">WhatsApp number orders go to</label>
+  <input type="tel" id="whatsapp" value="0421 508 009">
+</div>
+
+<div class="card">
+  <h2>New rule I just found <span style="font-weight:400; color:var(--muted); font-size:12px;">(optional)</span></h2>
+  <textarea id="newRule" placeholder="e.g. Pepperoni toastie needs a vegetarian badge if cheese-only is available"></textarea>
+  <button type="button" class="btn secondary" id="saveRule" style="margin-top:0;">＋ Save rule (syncs to all devices)</button>
+  <button type="button" class="btn ghost" id="viewStored">Review saved rules (<span id="storedCount">0</span>)</button>
+  <p class="sync-line">
+    Locked rules come from: <span id="rulesSource">loading…</span><br>
+    Your rules sync through GitHub (itabs-brew-rules / rules.json). ·
+    <button type="button" class="linkish" id="tokenLink">GitHub token</button>
+  </p>
+  <div class="sync-warn" id="syncWarn" role="status"></div>
+  <button type="button" class="btn ghost" id="copyRulesJson">📋 Copy full rules JSON (backup)</button>
+</div>
+
+<button type="button" class="btn" id="generateBtn">☕ Generate prompt</button>
+
+</form>
+
+<div class="output-wrap" id="outputWrap">
+  <div class="card">
+    <h2>Your Muse prompt</h2>
+    <button type="button" class="btn secondary" id="copyBtn">📋 Copy to clipboard</button>
+    <div class="output" id="output"></div>
+    <a href="https://www.meta.ai/" target="_blank" rel="noopener noreferrer" class="btn" style="margin-top:12px; text-align:center; text-decoration:none; display:block;">🎨 Open Muse to paste →</a>
+  </div>
+</div>
+
+</div>
+
+<!-- Saved rules modal -->
+<div class="modal-bg" id="modalBg">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="rulesTitle">
+    <h2 id="rulesTitle">Saved rules</h2>
+    <div id="storedList"></div>
+    <button type="button" class="btn ghost" id="closeModal" style="margin-top:12px;">Close</button>
+  </div>
+</div>
+
+<!-- Copy warning modal -->
+<div class="modal-bg" id="warnBg">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="warnTitle">
+    <h2 id="warnTitle">Some required fields are blank</h2>
+    <ul id="warnList"></ul>
+    <p style="font-size:14px; color:var(--muted);">Copy the prompt anyway?</p>
+    <div class="btn-row">
+      <button type="button" class="btn ghost" id="warnFix">Go back and fill in</button>
+      <button type="button" class="btn" id="warnCopy">Copy anyway</button>
+    </div>
+  </div>
+</div>
+
+<!-- Token modal -->
+<div class="modal-bg" id="tokenBg">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="tokenTitle">
+    <h2 id="tokenTitle">Connect GitHub rule sync</h2>
+    <p style="font-size:14px;">
+      Paste a GitHub fine-grained token with access to <b>only</b> the
+      <b>itabs-brew-rules</b> repo, permission <b>Contents: Read and write</b>.
+      It stays in this browser only.
+    </p>
+    <label for="tokenInput">GitHub token</label>
+    <input type="password" id="tokenInput" placeholder="github_pat_…" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="btn-row">
+      <button type="button" class="btn ghost" id="tokenSkip">Not now (local only)</button>
+      <button type="button" class="btn" id="tokenSave">Save token</button>
+    </div>
+    <button type="button" class="btn ghost" id="tokenForget" style="color:var(--red);">Remove token from this browser</button>
+  </div>
+</div>
+
+<div class="flash" id="flash" role="status" aria-live="polite">Copied!</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+
+// ---------- Storage (never let a storage error break the page) ----------
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } },
+  del(k) { try { localStorage.removeItem(k); } catch {} }
+};
+const LEGACY_RULES_KEY = 'itabs_brew_extra_rules'; // v1: array of strings
+const RULES_KEY = 'itabs_brew_rules_v2';            // v2: array of rule objects
+const DRAFT_KEY = 'itabs_brew_draft';
+const DRAFT_PREV_KEY = 'itabs_brew_draft_prev';
+const TOKEN_KEY = 'itabs_brew_gh_token';
+const TOKEN_SKIP_KEY = 'itabs_brew_gh_skip';
+const LAST_SYNC_KEY = 'itabs_brew_last_sync';
+
+// ---------- GitHub ----------
+const GH_OWNER = 'boilermaker-innovator';
+const GH_REPO = 'itabs-brew-rules';
+const GH_PATH = 'rules.json';
+const GH_BRANCH = 'main';
+const RAW_URL = `https://raw.githubusercontent.com/${GH_OWNER}/${GH_REPO}/${GH_BRANCH}/${GH_PATH}`;
+const API_URL = `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/contents/${GH_PATH}`;
+const LOCKED_RULES_URL = 'https://raw.githubusercontent.com/boilermaker-innovator/iTabs-plus-eight/main/brew-rules.json';
+
+// Default locked rules — used as fallback if GitHub fetch fails
+const DEFAULT_LOCKED_RULES = [
+  'Real shop photos only — Google, Instagram, Facebook or Jon\'s own. No stock. Hero full width, others max ~220px tall on phone.',
+  'Phone numbers only from the shop\'s own Google, website or socials. Name the source for each number in the summary.',
+  'Before building, check for existing online ordering (DoorDash / Uber Eats / LOKE / Square / own site). If found, flag at top of summary as PRIVATE DEMO, not a pitch.',
+  'If prices only available from delivery menus (DoorDash/Uber Eats), flag as delivery prices in summary — counter prices may differ. Owner to confirm.',
+  'Showcase photo cards: priced → tap-to-add with "+ Add" badge top-right. Mood (no price) → tap-to-scroll to linked menu category with "View menu →" badge top-right.',
+  'Social buttons: icon + label. Instagram in brand gradient, Facebook in Facebook blue. "Get directions" stays text-only.',
+  'Category tabs on mobile: one sticky, swipeable row of slim pills, current category lit up. Never stacked rows.',
+  'Grouped extras: pick list, never "say it in notes". Each option lands in cart by name (e.g. "Extra Tomato — $4.00"). Showcase cards on mobile: always a swipe row.'
+];
+
+// Rules baked in by shop type
+const SHOP_TYPES = {
+  cafe: {
+    label: 'Cafe', noun: 'cafe',
+    rules: [
+      'Coffee size, milk and sugar are pick lists on each coffee (never "say it in notes"). Extra shot, syrups and alt milks are priced add-ons that land in the cart by name.',
+      'Pickup time picker at checkout: ASAP / 10 / 15 / 20 min. Show breakfast and lunch cut-off times if the shop lists them.',
+      'Coffee is the first category tab; food follows.'
+    ]
+  },
+  florist: {
+    label: 'Florist', noun: 'florist',
+    rules: [
+      'Categories by occasion: Birthday, Sympathy, Romance, Thank you, Just because (plus any the shop already uses).',
+      'Delivery or pickup choice, with a date picker. State the same-day order cut-off time; no same-day option after it.',
+      'Card message is its own field (short, with a character count) — separate from order notes.',
+      'Size or price bands (e.g. Classic / Deluxe / Premium) are a pick list on each arrangement. Label photos "Example — every bunch is unique".'
+    ]
+  },
+  butcher: {
+    label: 'Butcher', noun: 'butcher',
+    rules: [
+      'Show prices per kg as "$/kg". Weight picker in sensible steps (250 g / 500 g / 1 kg); sausages, burgers etc. by the piece.',
+      'Cart line shows an estimate: "~$X — final price by weight at pickup".',
+      'Cut and prep options (diced, minced, steak thickness, marinade) are pick lists, never notes.',
+      'Pickup day picker for pre-orders. BBQ packs / specials get their own category.'
+    ]
+  },
+  takeaway: {
+    label: 'Takeaway', noun: 'takeaway shop',
+    rules: [
+      'Meal deals and combos are first-class items with drink and side pick lists.',
+      'Dietary badges (V, VG, GF) on items where the shop states them — never guess.',
+      'Pickup time picker at checkout (ASAP / 15 / 30 min) and the opening hours near the top.'
+    ]
+  },
+  other: { label: 'Other', noun: 'shop', rules: [] }
+};
+
+let LOCKED_RULES = [...DEFAULT_LOCKED_RULES];
+
+async function loadLockedRules() {
+  let source = 'built-in defaults';
+  try {
+    const res = await fetch(LOCKED_RULES_URL + '?t=' + Date.now(), { cache: 'no-store' });
+    if (!res.ok) throw new Error('fetch failed');
+    const data = await res.json();
+    if (Array.isArray(data.rules) && data.rules.length > 0) {
+      LOCKED_RULES = data.rules.map(String);
+      source = `GitHub (${data.rules.length} rules, updated ${data.updated || 'unknown'})`;
+    }
+  } catch {}
+  $('rulesSource').textContent = source;
+}
+
+// ---------- Flash ----------
+let flashTimer;
+function flash(msg, ms = 1800) {
+  const el = $('flash');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => el.classList.remove('show'), ms);
+}
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const hhmm = d => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+
+// ---------- Rules (local) ----------
+// A rule: { id, text, added, updated, deleted?, dirty? }  (dirty = changed here, not yet pushed)
+function ruleId(text) {
+  const s = text.toLowerCase().replace(/\s+/g, ' ').trim();
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return 'r_' + (h >>> 0).toString(16).padStart(8, '0');
+}
+function loadRules() {
+  let rules = [];
+  try { rules = JSON.parse(store.get(RULES_KEY) || '[]'); } catch {}
+  if (!Array.isArray(rules)) rules = [];
+  // One-time migration of v1 device-only rules (plain strings) — marked dirty so they get pushed.
+  const legacyRaw = store.get(LEGACY_RULES_KEY);
+  if (legacyRaw) {
+    try {
+      const legacy = JSON.parse(legacyRaw);
+      const now = new Date().toISOString();
+      if (Array.isArray(legacy)) legacy.forEach(t => {
+        if (typeof t !== 'string' || !t.trim()) return;
+        const id = ruleId(t);
+        if (!rules.some(r => r.id === id)) rules.push({ id, text: t.trim(), added: now, updated: now, dirty: true });
+      });
+    } catch {}
+    store.set(RULES_KEY, JSON.stringify(rules));
+    store.set(LEGACY_RULES_KEY + '_migrated', legacyRaw);
+    store.del(LEGACY_RULES_KEY);
+  }
+  return rules;
+}
+let RULES = loadRules();
+function saveRules() {
+  store.set(RULES_KEY, JSON.stringify(RULES));
+  $('storedCount').textContent = activeRules().length;
+}
+const activeRules = () => RULES.filter(r => !r.deleted);
+
+// Merge: remote wins on conflict, except a local change not yet pushed that is newer than the remote copy.
+function mergeRules(local, remote) {
+  const byId = new Map();
+  local.forEach(r => byId.set(r.id, r));
+  remote.forEach(r => {
+    if (!r || !r.id || typeof r.text !== 'string') return;
+    const mine = byId.get(r.id);
+    if (mine && mine.dirty && (mine.updated || '') >= (r.updated || '')) return;
+    byId.set(r.id, { id: r.id, text: r.text, added: r.added, updated: r.updated, ...(r.deleted ? { deleted: true } : {}) });
+  });
+  return [...byId.values()].sort((a, b) => (a.added || '').localeCompare(b.added || ''));
+}
+
+// ---------- Sync UI ----------
+function setLastSynced(date) {
+  if (date) store.set(LAST_SYNC_KEY, date.toISOString());
+  const iso = store.get(LAST_SYNC_KEY);
+  $('lastSynced').textContent = iso ? 'Last synced: ' + hhmm(new Date(iso)) : 'Last synced: never';
+}
+function syncWarn(msg) {
+  const el = $('syncWarn');
+  el.textContent = msg || '';
+  el.classList.toggle('show', !!msg);
+}
+const getToken = () => (store.get(TOKEN_KEY) || '').trim();
+
+// ---------- GitHub calls ----------
+const b64encode = s => btoa(unescape(encodeURIComponent(s)));
+const b64decode = s => decodeURIComponent(escape(atob(s.replace(/\s/g, ''))));
+class SyncError extends Error { constructor(msg, status) { super(msg); this.status = status; } }
+
+function ghHeaders(token) {
+  return { 'Accept': 'application/vnd.github+json', 'Authorization': 'Bearer ' + token, 'X-GitHub-Api-Version': '2022-11-28' };
+}
+// Returns { rules, sha }. sha is null if the file doesn't exist yet or was read via the raw URL.
+async function fetchRemote() {
+  const token = getToken();
+  let res;
+  try {
+    res = token
+      ? await fetch(API_URL + '?ref=' + GH_BRANCH + '&t=' + Date.now(), { headers: ghHeaders(token), cache: 'no-store' })
+      : await fetch(RAW_URL + '?t=' + Date.now(), { cache: 'no-store' });
+  } catch { throw new SyncError("Couldn't reach GitHub"); }
+  if (res.status === 404) {
+    if (!token) throw new SyncError('Rules repo is private — add a GitHub token to sync', 404);
+    return { rules: [], sha: null };
+  }
+  if (res.status === 401 || res.status === 403) throw new SyncError('GitHub token was rejected — tap "GitHub token" to update it', res.status);
+  if (!res.ok) throw new SyncError('GitHub said ' + res.status, res.status);
+  const body = await res.json();
+  let data = body, sha = null;
+  if (token) { sha = body.sha; data = JSON.parse(b64decode(body.content || '')); }
+  return { rules: Array.isArray(data.rules) ? data.rules : [], sha };
+}
+async function putRemote(rules, sha, message) {
+  const json = JSON.stringify({ version: 1, updated: new Date().toISOString(), rules }, null, 2) + '\n';
+  let res;
+  try {
+    res = await fetch(API_URL, {
+      method: 'PUT',
+      headers: { ...ghHeaders(getToken()), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message, content: b64encode(json), branch: GH_BRANCH, ...(sha ? { sha } : {}) })
+    });
+  } catch { throw new SyncError("Couldn't reach GitHub"); }
+  if (res.status === 401 || res.status === 403) throw new SyncError('GitHub token was rejected — tap "GitHub token" to update it', res.status);
+  if (!res.ok) throw new SyncError('GitHub said ' + res.status, res.status);
+}
+const stripLocal = rules => rules.map(({ dirty, ...r }) => r);
+
+// Pull, merge, and push anything that only exists here. Serialised so taps can't overlap.
+let syncChain = Promise.resolve();
+function sync({ reason = 'pull', message = 'brew: sync rules' } = {}) {
+  syncChain = syncChain.then(() => doSync(reason, message)).catch(() => {});
+  return syncChain;
+}
+async function doSync(reason, message) {
+  const btn = $('syncBtn');
+  btn.disabled = true; btn.textContent = '⟳ …';
+  try {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const remote = await fetchRemote();
+      RULES = mergeRules(RULES, remote.rules);
+      saveRules();
+      const pending = RULES.filter(r => r.dirty);
+      if (!pending.length) break;
+      if (!getToken()) {
+        syncWarn('Rules are saved on this device only. Add a GitHub token to share them with your other devices.');
+        return;
+      }
+      try {
+        await putRemote(stripLocal(RULES), remote.sha, message);
+        RULES.forEach(r => delete r.dirty);
+        saveRules();
+        break;
+      } catch (e) {
+        if ((e.status === 409 || e.status === 422) && attempt === 0) continue; // someone else wrote — re-read and retry
+        throw e;
+      }
+    }
+    setLastSynced(new Date());
+    syncWarn('');
+    if (reason === 'manual') flash('Rules up to date (' + activeRules().length + ')');
+    if (reason === 'push') flash('Rule synced to all devices');
+  } catch (e) {
+    syncWarn((e.message || "Couldn't sync") + '. Working locally — your rules are safe on this device.');
+  } finally {
+    btn.disabled = false; btn.textContent = '⟳ Sync';
+  }
+}
+
+// ---------- Token modal ----------
+const tokenBg = $('tokenBg');
+function openToken() {
+  $('tokenInput').value = '';
+  $('tokenForget').style.display = getToken() ? 'block' : 'none';
+  tokenBg.classList.add('show');
+  setTimeout(() => $('tokenInput').focus(), 50);
+}
+$('tokenSave').onclick = () => {
+  const t = $('tokenInput').value.trim();
+  if (!t) { flash('Paste a token first'); return; }
+  store.set(TOKEN_KEY, t);
+  store.del(TOKEN_SKIP_KEY);
+  tokenBg.classList.remove('show');
+  flash('Token saved — syncing…');
+  sync({ reason: 'manual' });
+};
+$('tokenSkip').onclick = () => {
+  store.set(TOKEN_SKIP_KEY, '1');
+  tokenBg.classList.remove('show');
+  syncWarn('Sync is off on this device (no GitHub token). Rules stay local.');
+};
+$('tokenForget').onclick = () => {
+  store.del(TOKEN_KEY);
+  store.set(TOKEN_SKIP_KEY, '1');
+  tokenBg.classList.remove('show');
+  flash('Token removed from this browser');
+};
+$('tokenLink').onclick = openToken;
+$('syncBtn').onclick = () => {
+  if (!getToken()) { openToken(); return; }
+  sync({ reason: 'manual' });
+};
+
+// ---------- Add / remove rules ----------
+function addRule(text) {
+  text = text.trim();
+  if (!text) return false;
+  const now = new Date().toISOString();
+  const id = ruleId(text);
+  const existing = RULES.find(r => r.id === id);
+  if (existing && !existing.deleted) { flash('That rule is already saved'); return false; }
+  RULES = RULES.filter(r => r.id !== id);
+  RULES.push({ id, text, added: existing ? existing.added : now, updated: now, dirty: true });
+  saveRules();
+  const short = text.length > 50 ? text.slice(0, 50) + '…' : text;
+  sync({ reason: 'push', message: 'brew: add rule — ' + short });
+  return true;
+}
+$('saveRule').onclick = () => {
+  const box = $('newRule');
+  if (!box.value.trim()) { flash('Type a rule first'); box.focus(); return; }
+  if (addRule(box.value)) { box.value = ''; flash('Rule saved — syncing…'); scheduleDraftSave(); }
+};
+
+const modalBg = $('modalBg');
+function renderStored() {
+  const list = $('storedList');
+  const rules = activeRules();
+  if (!rules.length) {
+    list.innerHTML = '<div class="empty">No saved rules yet. Add one in the "New rule" box.</div>';
+    return;
+  }
+  list.innerHTML = rules.map(r => `
+    <div class="stored-rule">
+      <div class="text">${esc(r.text)}${r.dirty ? '<span class="tag">Not synced yet</span>' : ''}</div>
+      <button type="button" data-id="${esc(r.id)}" aria-label="Remove rule">×</button>
+    </div>`).join('');
+  list.querySelectorAll('button').forEach(b => {
+    b.onclick = () => {
+      const r = RULES.find(x => x.id === b.dataset.id);
+      if (!r) return;
+      r.deleted = true; r.updated = new Date().toISOString(); r.dirty = true;
+      saveRules();
+      renderStored();
+      sync({ reason: 'push', message: 'brew: remove rule' });
+    };
+  });
+}
+$('viewStored').onclick = () => { renderStored(); modalBg.classList.add('show'); };
+$('closeModal').onclick = () => modalBg.classList.remove('show');
+[modalBg, $('warnBg'), tokenBg].forEach(bg => bg.addEventListener('click', e => { if (e.target === bg) bg.classList.remove('show'); }));
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') document.querySelectorAll('.modal-bg.show').forEach(m => m.classList.remove('show'));
+});
+
+// ---------- Shop type + demo ----------
+const getShopType = () => (document.querySelector('input[name="shopType"]:checked') || {}).value || '';
+function setShopType(v) {
+  document.querySelectorAll('input[name="shopType"]').forEach(r => { r.checked = r.value === v; });
+  renderTypeRules();
+}
+function renderTypeRules() {
+  const t = SHOP_TYPES[getShopType()];
+  const el = $('typeRules');
+  if (!t) { el.innerHTML = ''; return; }
+  el.innerHTML = t.rules.length
+    ? `<b>${esc(t.label)} rules baked into the prompt:</b><ul>${t.rules.map(r => `<li>${esc(r)}</li>`).join('')}</ul>`
+    : 'No extra type rules — Muse adapts the closest shop-page recipe.';
+}
+document.querySelectorAll('input[name="shopType"]').forEach(r => r.addEventListener('change', renderTypeRules));
+function guessShopType(text) {
+  const t = text.toLowerCase();
+  if (/florist|flower/.test(t)) return 'florist';
+  if (/butcher|meat/.test(t)) return 'butcher';
+  if (/takeaway|take-away|fish|chip|pizza|kebab|burger|lunch bar|noodle|chicken/.test(t)) return 'takeaway';
+  if (/caf[eé]|coffee|espresso|drive.?thru/.test(t)) return 'cafe';
+  return 'other';
+}
+function renderDemo() {
+  const on = $('demoMode').checked;
+  $('demoState').textContent = on ? 'ON' : 'OFF';
+  $('demoHint').textContent = on
+    ? 'Private demo for Jon — "Demo" ribbon, orders to Jon\'s WhatsApp, no contact with the shop.'
+    : 'Live page for the owner — no demo ribbon, use confirmed details only.';
+}
+$('demoMode').addEventListener('change', renderDemo);
+
+// ---------- Repeaters ----------
+const moodList = $('moodList');
+function addMoodRow(desc = '', cat = '') {
+  const row = document.createElement('div');
+  row.className = 'mood-row';
+  row.innerHTML = `
+    <input type="text" placeholder="Photo description" class="mood-desc" aria-label="Mood photo description">
+    <input type="text" placeholder="→ Menu category" class="mood-cat" aria-label="Menu category it links to">
+    <button type="button" class="remove" aria-label="Remove mood link">×</button>`;
+  row.querySelector('.mood-desc').value = desc;
+  row.querySelector('.mood-cat').value = cat;
+  row.querySelector('.remove').onclick = () => { row.remove(); scheduleDraftSave(); };
+  moodList.appendChild(row);
+}
+$('addMood').onclick = () => { addMoodRow(); scheduleDraftSave(); };
+
+const sectionList = $('sectionList');
+function addSection(name = '', items = '') {
+  const block = document.createElement('div');
+  block.className = 'section-block';
+  block.innerHTML = `
+    <div class="section-head">
+      <input type="text" placeholder="Section name, e.g. Coffee" class="sec-name" aria-label="Section name">
+      <button type="button" class="remove" aria-label="Remove section">×</button>
+    </div>
+    <textarea class="sec-items" placeholder="Flat white — $5.00&#10;Latte — $5.00&#10;Cappuccino" aria-label="Items, one per line"></textarea>`;
+  block.querySelector('.sec-name').value = name;
+  block.querySelector('.sec-items').value = items;
+  block.querySelector('.remove').onclick = () => { block.remove(); scheduleDraftSave(); };
+  sectionList.appendChild(block);
+}
+$('addSection').onclick = () => { addSection(); scheduleDraftSave(); };
+function readSections() {
+  return [...sectionList.querySelectorAll('.section-block')].map(b => ({
+    name: b.querySelector('.sec-name').value.trim(),
+    items: b.querySelector('.sec-items').value.split('\n').map(s => s.trim()).filter(Boolean)
+  }));
+}
+function readMoods() {
+  return [...moodList.querySelectorAll('.mood-row')].map(r => ({
+    desc: r.querySelector('.mood-desc').value.trim(),
+    cat: r.querySelector('.mood-cat').value.trim()
+  }));
+}
+
+// ---------- Draft auto-save ----------
+const FIELDS = ['pasteBox', 'name', 'typeDetail', 'address', 'phone', 'phoneSource', 'instagram', 'facebook', 'doordash', 'ubereats', 'whatsapp', 'newRule'];
+function collectDraft() {
+  const fields = {};
+  FIELDS.forEach(id => { fields[id] = $(id).value; });
+  return {
+    v: 1,
+    savedAt: new Date().toISOString(),
+    fields,
+    shopType: getShopType(),
+    demo: $('demoMode').checked,
+    sections: readSections().map(s => ({ name: s.name, items: s.items.join('\n') })),
+    moods: readMoods()
+  };
+}
+function applyDraft(d) {
+  FIELDS.forEach(id => { if (d.fields && typeof d.fields[id] === 'string') $(id).value = d.fields[id]; });
+  setShopType(d.shopType || '');
+  $('demoMode').checked = d.demo !== false;
+  renderDemo();
+  sectionList.innerHTML = '';
+  (d.sections && d.sections.length ? d.sections : [{}]).forEach(s => addSection(s.name || '', s.items || ''));
+  moodList.innerHTML = '';
+  (d.moods && d.moods.length ? d.moods : [{}]).forEach(m => addMoodRow(m.desc || '', m.cat || ''));
+}
+function draftHasContent(d) {
+  if (!d || !d.fields) return false;
+  const f = d.fields;
+  return !!(f.name || f.phone || f.address || f.pasteBox || f.instagram || f.facebook || f.newRule || d.shopType ||
+    (d.sections || []).some(s => s.name || s.items) || (d.moods || []).some(m => m.desc || m.cat));
+}
+let draftTimer;
+function scheduleDraftSave() {
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(saveDraft, 400);
+}
+function saveDraft() {
+  const d = collectDraft();
+  const pill = $('draftPill');
+  if (!draftHasContent(d)) return;
+  if (store.set(DRAFT_KEY, JSON.stringify(d))) {
+    pill.textContent = '✓ Draft saved ' + hhmm(new Date());
+    pill.classList.add('saved');
+    clearTimeout(pill._t);
+    pill._t = setTimeout(() => pill.classList.remove('saved'), 1500);
+  } else {
+    pill.textContent = 'Draft not saved (storage off)';
+  }
+}
+const form = $('brewForm');
+form.addEventListener('input', scheduleDraftSave);
+form.addEventListener('change', scheduleDraftSave);
+
+// Offer to restore. The old draft is copied aside first, so typing before you choose can't lose it.
+let pendingDraft = null;
+function offerRestore() {
+  let d = null;
+  try { d = JSON.parse(store.get(DRAFT_KEY) || 'null'); } catch {}
+  if (!draftHasContent(d)) {
+    try { d = JSON.parse(store.get(DRAFT_PREV_KEY) || 'null'); } catch {}
+    if (!draftHasContent(d)) return;
+  }
+  pendingDraft = d;
+  store.set(DRAFT_PREV_KEY, JSON.stringify(d));
+  const when = d.savedAt ? new Date(d.savedAt) : null;
+  const label = d.fields.name ? `"${d.fields.name}"` : 'an unnamed shop';
+  $('restoreText').textContent = `You have a saved draft for ${label}` +
+    (when ? ` from ${when.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} ${hhmm(when)}.` : '.') +
+    ' Restore it?';
+  $('restoreBox').classList.add('show');
+}
+$('restoreYes').onclick = () => {
+  if (pendingDraft) applyDraft(pendingDraft);
+  pendingDraft = null;
+  store.del(DRAFT_PREV_KEY);
+  $('restoreBox').classList.remove('show');
+  saveDraft();
+  flash('Draft restored');
+};
+$('restoreNo').onclick = () => {
+  pendingDraft = null;
+  store.del(DRAFT_PREV_KEY);
+  store.del(DRAFT_KEY);
+  $('restoreBox').classList.remove('show');
+  flash('Starting fresh');
+};
+
+// ---------- Demo data (Ritmo Drive Thru) ----------
+const DEMO_DATA = `Name: Ritmo Drive Thru
+Type: drive-thru cafe
+Address: 782 Ballarat Rd, Deer Park VIC 3023
+Phone: (03) 8382 2933 — source: the shop's Facebook
+Instagram: @ritmodrivethru
+Facebook: Ritmo drive thru
+DoorDash URL: https://www.doordash.com/en/store/ritmo-drive-thru-deer-park-24805235/
+Uber Eats URL: https://www.ubereats.com/store/ritmo-drive-thru/J-cnaRW8XxW-tkqpkpkwog
+Mood photo link: Fresh donuts, made to enjoy with your coffee → Donuts & Snacks`;
+
+$('loadDemo').onclick = () => {
+  $('pasteBox').value = DEMO_DATA;
+  $('demoMode').checked = true;
+  renderDemo();
+  $('name').value = 'Ritmo Drive Thru';
+  setShopType('cafe');
+  $('typeDetail').value = 'drive-thru cafe';
+  $('address').value = '782 Ballarat Rd, Deer Park VIC 3023';
+  $('phone').value = '(03) 8382 2933';
+  $('phoneSource').value = 'Facebook';
+  $('instagram').value = 'ritmodrivethru';
+  $('facebook').value = 'Ritmo drive thru';
+  $('doordash').value = 'https://www.doordash.com/en/store/ritmo-drive-thru-deer-park-24805235/';
+  $('ubereats').value = 'https://www.ubereats.com/store/ritmo-drive-thru/J-cnaRW8XxW-tkqpkpkwog';
+  sectionList.innerHTML = '';
+  addSection('Coffee', 'Flat white\nLatte\nCappuccino');
+  addSection('Donuts & Snacks', 'Cinnamon donut\nJam donut');
+  moodList.innerHTML = '';
+  addMoodRow('Fresh donuts, made to enjoy with your coffee', 'Donuts & Snacks');
+  scheduleDraftSave();
+  flash('Demo loaded — sample menu items, scroll down and hit Generate');
+  $('name').scrollIntoView({ behavior: 'smooth', block: 'center' });
+};
+
+// ---------- Fill from paste ----------
+$('fillFromPaste').onclick = () => {
+  const raw = $('pasteBox').value;
+  if (!raw.trim()) { flash('Nothing to paste'); return; }
+
+  const match = re => {
+    const m = raw.match(re);
+    return m ? m[1].trim().replace(/\s*\(if any\)\s*$/i, '').replace(/^—+\s*/, '') : '';
+  };
+  const setVal = (id, val) => { if (val && val.length > 0) $(id).value = val; };
+
+  const name = match(/^\s*name\s*:\s*(.+)$/im);
+  const type = match(/^\s*type\s*:\s*(.+)$/im);
+  const address = match(/^\s*address\s*:\s*(.+)$/im);
+  const phone = match(/^\s*phone\s*:\s*(.+?)(?:\s*—\s*source.*)?$/im);
+  const phoneSource = match(/^\s*phone\s+source\s*:\s*(?:.*?\bthe shop's\s+)?(\w+)/im)
+                   || match(/—\s*source\s*:\s*(?:the shop's\s+)?(\w+)/i);
+  let instagram = match(/^\s*instagram\s*:\s*@?(\S+)/im);
+  const facebook = match(/^\s*facebook\s*:\s*(.+)$/im);
+  const doordash = match(/^\s*doordash(?:\s+url)?\s*:\s*(.+)$/im);
+  const ubereats = match(/^\s*uber\s*eats(?:\s+url)?\s*:\s*(.+)$/im);
+
+  setVal('name', name);
+  if (type) { setShopType(guessShopType(type)); setVal('typeDetail', type); }
+  setVal('address', address);
+  setVal('phone', phone);
+
+  if (phoneSource) {
+    const srcLower = phoneSource.toLowerCase();
+    for (const opt of $('phoneSource').options) {
+      const v = opt.value.toLowerCase();
+      if (v.includes(srcLower) || srcLower.includes(v)) { $('phoneSource').value = opt.value; break; }
+    }
+  }
+  if (instagram) setVal('instagram', instagram.replace(/^@/, '').replace(/[,.;]$/, ''));
+  setVal('facebook', facebook);
+
+  const skipPhrases = /^(no|none|n\/a|nil|-+)\s*$/i;
+  if (doordash && !skipPhrases.test(doordash) && doordash.startsWith('http')) setVal('doordash', doordash);
+  if (ubereats && !skipPhrases.test(ubereats) && ubereats.startsWith('http')) setVal('ubereats', ubereats);
+
+  const moodMatches = [...raw.matchAll(/^\s*mood\s+photo\s+link\s*:\s*(.+?)\s*(?:→|->|=>)\s*(.+)$/gim)];
+  if (moodMatches.length > 0) {
+    moodList.innerHTML = '';
+    moodMatches.forEach(m => addMoodRow(m[1].trim().replace(/^["']|["']$/g, ''), m[2].trim()));
+  }
+
+  scheduleDraftSave();
+  flash('Form filled — check and tweak');
+  $('name').scrollIntoView({ behavior: 'smooth', block: 'center' });
+};
+
+// ---------- Build prompt ----------
+function buildPrompt() {
+  const v = id => $(id).value.trim();
+  const name = v('name');
+  const typeKey = getShopType();
+  const t = SHOP_TYPES[typeKey];
+  const typeDetail = v('typeDetail');
+  const demo = $('demoMode').checked;
+  const instagram = v('instagram');
+  const doordash = v('doordash');
+  const ubereats = v('ubereats');
+  const sections = readSections().filter(s => s.name || s.items.length);
+  const moodLinks = readMoods().filter(m => m.desc && m.cat);
+
+  const existingOrdering = [];
+  if (doordash) existingOrdering.push('DoorDash');
+  if (ubereats) existingOrdering.push('Uber Eats');
+
+  let out = `Build a new iTabs ${t ? t.noun : 'shop'} page using your saved shop-page recipe.
+
+Shop: ${name}
+Type: ${t ? t.label : ''}${typeDetail ? ' (' + typeDetail + ')' : ''}
+Address: ${v('address')}
+Phone: ${v('phone')} — source: the shop's ${$('phoneSource').value}
+Instagram: ${instagram ? '@' + instagram : ''}
+Facebook: ${v('facebook')}
+`;
+  if (doordash) out += `DoorDash: ${doordash}\n`;
+  if (ubereats) out += `Uber Eats: ${ubereats}\n`;
+
+  out += demo
+    ? `
+MODE: PRIVATE DEMO — this is for Jon to look at, not for the owner yet.
+- Put a small "Demo — not live" ribbon at the top of the page.
+- Orders go to Jon's WhatsApp below. Do not contact the shop or list the page anywhere.
+`
+    : `
+MODE: LIVE — this page is for the owner.
+- No demo ribbon. Use only details the owner has confirmed; list anything unconfirmed in the summary.
+`;
+
+  if (existingOrdering.length) {
+    out += `
+IMPORTANT — they already have online ordering via ${existingOrdering.join(' and ')}. Treat this as a PRIVATE DEMO, not a pitch, and flag it at the top of your summary.
+`;
+  }
+
+  let n = 0;
+  out += `\nLOCKED RULES (follow every one of these):\n`;
+  LOCKED_RULES.forEach(r => { out += `${++n}. ${r}\n`; });
+
+  if (t && t.rules.length) {
+    out += `\n${t.label.toUpperCase()} RULES:\n`;
+    t.rules.forEach(r => { out += `${++n}. ${r}\n`; });
+  }
+
+  const extra = activeRules();
+  if (extra.length) {
+    out += `\nEXTRA RULES FROM JON:\n`;
+    extra.forEach(r => { out += `${++n}. ${r.text}\n`; });
+  }
+
+  if (sections.length) {
+    out += `\nMENU SECTIONS (use these; fill missing prices from the shop's own sources and flag them):\n`;
+    sections.forEach(s => {
+      out += `\n${s.name || 'Untitled section'}\n`;
+      s.items.forEach(i => { out += `- ${i}\n`; });
+    });
+  }
+
+  if (moodLinks.length) {
+    out += `\nMOOD PHOTO LINKS (tap-to-scroll targets):\n`;
+    moodLinks.forEach(m => { out += `- "${m.desc}" → ${m.cat}\n`; });
+  }
+
+  out += `
+Orders: send to WhatsApp ${v('whatsapp')} for now.
+
+SELF-CHECK before you finish: go back through every rule above (locked, ${t ? t.label.toLowerCase() + ', ' : ''}and Jon's extra rules) and list each one as DONE or NOT DONE — be honest, no skipping.
+
+End with Summary for PM: flag any existing online ordering, list photo sources, list anything you couldn't verify (prices, menu gaps, hours), and the live URL.`;
+  return out;
+}
+
+function generatePrompt() {
+  // A rule typed in the box is saved (and synced) on Generate too, as before.
+  if ($('newRule').value.trim()) {
+    if (addRule($('newRule').value)) flash('New rule saved — syncing…');
+    $('newRule').value = '';
+    scheduleDraftSave();
+  }
+  $('output').textContent = buildPrompt();
+  $('outputWrap').classList.add('show');
+}
+$('generateBtn').onclick = () => {
+  generatePrompt();
+  $('outputWrap').scrollIntoView({ behavior: 'smooth', block: 'start' });
+};
+form.onsubmit = e => { e.preventDefault(); generatePrompt(); };
+
+// ---------- Copy with required-field check ----------
+function missingRequired() {
+  const missing = [];
+  if (!$('name').value.trim()) missing.push({ label: 'Shop name', el: $('name') });
+  if (!getShopType()) missing.push({ label: 'Shop type', el: $('typePicker') });
+  if (!$('phone').value.trim()) missing.push({ label: 'Phone', el: $('phone') });
+  if (!readSections().some(s => s.items.length)) missing.push({ label: 'At least one menu section with items', el: sectionList });
+  return missing;
+}
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch {}
+    document.body.removeChild(ta);
+  }
+}
+function doCopy() {
+  $('output').textContent = buildPrompt(); // always copy what the form says right now
+  copyText($('output').textContent).then(() => flash('Copied to clipboard'));
+}
+let missingNow = [];
+$('copyBtn').onclick = () => {
+  missingNow = missingRequired();
+  if (!missingNow.length) { doCopy(); return; }
+  $('warnList').innerHTML = missingNow.map(m => `<li>${esc(m.label)}</li>`).join('');
+  $('warnBg').classList.add('show');
+};
+$('warnCopy').onclick = () => { $('warnBg').classList.remove('show'); doCopy(); };
+$('warnFix').onclick = () => {
+  $('warnBg').classList.remove('show');
+  const first = missingNow[0];
+  if (first) {
+    first.el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const focusable = first.el.matches('input, textarea') ? first.el : first.el.querySelector('input, textarea');
+    if (focusable) setTimeout(() => focusable.focus({ preventScroll: true }), 300);
+  }
+};
+
+// Backup: copy the full rules JSON
+$('copyRulesJson').onclick = async () => {
+  const json = JSON.stringify({ version: 1, updated: new Date().toISOString(), locked: LOCKED_RULES, rules: stripLocal(RULES) }, null, 2);
+  await copyText(json);
+  flash(`Copied rules JSON (${LOCKED_RULES.length} locked + ${activeRules().length} yours)`);
+};
+
+// ---------- Start ----------
+addSection();
+addMoodRow();
+renderDemo();
+renderTypeRules();
+saveRules();
+setLastSynced();
+offerRestore();
+loadLockedRules();
+if (getToken()) {
+  sync();
+} else {
+  sync(); // still tries the public raw URL; fails quietly if the repo is private
+  if (!store.get(TOKEN_SKIP_KEY)) openToken();
+}
+}
+</script>
+</body>
+</html>
