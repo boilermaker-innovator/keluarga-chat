@@ -1,0 +1,45 @@
+# itabs-send: send.itabs.co, the "Send to Claude" page.
+# Type a brief (and optionally add photos) on your phone -> it lands in Gmail as a
+# "claude: ..." email from jgwynne7@gmail.com to itself, so the hourly
+# scheduled task picks it up like any hand-typed one.
+#
+# Deploy from this folder: npm install && npx wrangler deploy
+#
+# Secrets (dashboard, or `npx wrangler secret put <NAME>`), never in this file:
+#   GMAIL_CLIENT_ID       Google Cloud OAuth client ID (Web application)
+#   GMAIL_CLIENT_SECRET   Google Cloud OAuth client secret
+#   GMAIL_REFRESH_TOKEN   from https://send.itabs.co/setup (one time)
+# The PIN is NOT set here: the page uses itabs-upload's UPLOAD_PIN through the
+# UPLOADER service binding, so there is one PIN and one wrong-PIN limit.
+name = "itabs-send"
+main = "src/index.ts"
+account_id = "3b9bce36bb081555fd897654988084cc"
+compatibility_date = "2026-11-01"
+workers_dev = false
+
+routes = [{ pattern = "send.itabs.co", custom_domain = true }]
+
+# Keep secrets/vars added in the dashboard on every deploy.
+keep_vars = true
+
+[vars]
+RECIPIENT = "jgwynne7@gmail.com"
+IMAGE_BASE_URL = "https://images.itabs.co"
+
+# click.itabs.co Worker: /api/check-pin and /api/upload (JPEG -> R2 -> images.itabs.co).
+[[services]]
+binding = "UPLOADER"
+service = "itabs-upload"
+
+[[rules]]
+type = "Text"
+globs = ["**/*.html", "**/*.webmanifest"]
+fallthrough = true
+
+[[rules]]
+type = "Data"
+globs = ["**/*.png"]
+fallthrough = true
+
+[observability]
+enabled = true

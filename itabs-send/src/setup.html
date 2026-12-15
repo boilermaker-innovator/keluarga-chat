@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Connect Gmail · Send to Claude</title>
+<style>
+  body { margin: 0; background: #0e0e0f; color: #f2f2f2; font: 17px/1.5 -apple-system, system-ui, sans-serif; padding: 24px 18px; }
+  main { max-width: 560px; margin: 0 auto; }
+  p { color: #bbb; }
+  input { width: 100%; box-sizing: border-box; font-size: 22px; padding: 14px; border-radius: 12px; border: 1px solid #2e2e33; background: #1b1b1e; color: #f2f2f2; text-align: center; }
+  button { margin-top: 12px; width: 100%; padding: 16px; border: 0; border-radius: 12px; background: #e4572e; color: #fff; font: 600 18px system-ui; }
+  #msg { color: #ff6b5e; min-height: 1.5em; }
+</style>
+</head>
+<body><main>
+  <h1>Connect Gmail</h1>
+  <p>One-time step. Google asks you to let this page send email as you (send only: it can't read your mail). You'll get a refresh token to save as the Worker secret <b>GMAIL_REFRESH_TOKEN</b>.</p>
+  <form id="f">
+    <input id="pin" type="password" inputmode="numeric" placeholder="Upload PIN" required>
+    <button>Continue to Google</button>
+  </form>
+  <p id="msg"></p>
+  <p id="health"></p>
+</main>
+<script>
+  fetch("/api/health").then((r) => r.json()).then((d) => {
+    document.getElementById("health").textContent = d.gmail ? "Status: Gmail is already connected. Run this again only to replace the token." : "Status: Gmail not connected yet.";
+  }).catch(() => {});
+  document.getElementById("f").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById("msg"); msg.textContent = "";
+    const r = await fetch("/api/oauth-url", { method: "POST", headers: { "x-upload-pin": document.getElementById("pin").value.trim() } });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { msg.textContent = d.error || "Failed (" + r.status + ")"; return; }
+    location.href = d.url;
+  });
+</script>
+</body></html>
