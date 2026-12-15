@@ -445,6 +445,12 @@
       </select>
     </div>
   </div>
+
+  <label for="hours">Opening hours</label>
+  <input type="text" id="hours" placeholder="Mon-Fri 7am-3pm, Sat 8am-1pm">
+
+  <label for="website">Website</label>
+  <input type="url" id="website" placeholder="springlakeflowers.com.au" autocapitalize="off">
 </div>
 
 <div class="card">
@@ -910,14 +916,6 @@ function renderTypeRules() {
     : 'No extra type rules — Muse adapts the closest shop-page recipe.';
 }
 document.querySelectorAll('input[name="shopType"]').forEach(r => r.addEventListener('change', renderTypeRules));
-function guessShopType(text) {
-  const t = text.toLowerCase();
-  if (/florist|flower/.test(t)) return 'florist';
-  if (/butcher|meat/.test(t)) return 'butcher';
-  if (/takeaway|take-away|fish|chip|pizza|kebab|burger|lunch bar|noodle|chicken/.test(t)) return 'takeaway';
-  if (/caf[eé]|coffee|espresso|drive.?thru/.test(t)) return 'cafe';
-  return 'other';
-}
 function renderDemo() {
   const on = $('demoMode').checked;
   $('demoState').textContent = on ? 'ON' : 'OFF';
@@ -973,7 +971,7 @@ function readMoods() {
 }
 
 // ---------- Draft auto-save ----------
-const FIELDS = ['pasteBox', 'name', 'typeDetail', 'address', 'phone', 'phoneSource', 'instagram', 'facebook', 'doordash', 'ubereats', 'whatsapp', 'newRule'];
+const FIELDS = ['pasteBox', 'name', 'typeDetail', 'address', 'phone', 'phoneSource', 'hours', 'website', 'instagram', 'facebook', 'doordash', 'ubereats', 'whatsapp', 'newRule'];
 function collectDraft() {
   const fields = {};
   FIELDS.forEach(id => { fields[id] = $(id).value; });
@@ -1000,7 +998,7 @@ function applyDraft(d) {
 function draftHasContent(d) {
   if (!d || !d.fields) return false;
   const f = d.fields;
-  return !!(f.name || f.phone || f.address || f.pasteBox || f.instagram || f.facebook || f.newRule || d.shopType ||
+  return !!(f.name || f.phone || f.address || f.hours || f.website || f.pasteBox || f.instagram || f.facebook || f.newRule || d.shopType ||
     (d.sections || []).some(s => s.name || s.items) || (d.moods || []).some(m => m.desc || m.cat));
 }
 let draftTimer;
@@ -1095,54 +1093,181 @@ $('loadDemo').onclick = () => {
 };
 
 // ---------- Fill from paste ----------
+// Reads both labelled lines ("Phone: …") and Muse's prose replies. Never overwrites a field that already has a value.
+const DAY = '(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\\.?';
+const TIME = '\\d{1,2}(?:[:.]\\d{2})?\\s*(?:am|pm)';
+const STREET_TYPES = 'St|Street|Rd|Road|Ave|Avenue|Hwy|Highway|Dr|Drive|Pde|Parade|Blvd|Boulevard|Ln|Lane|Ct|Court|Pl|Place|Cres|Crescent|Way|Tce|Terrace|Cl|Close|Cct|Circuit|Esp|Esplanade|Mall|Sq|Square|Gr|Grove|Bvd|Fwy|Freeway';
+const STATES = 'VIC|NSW|QLD|WA|SA|TAS|ACT|NT';
+const NOT_WEBSITES = /instagram\.|facebook\.|fb\.com|doordash\.|ubereats\.|uber\.com|google\.|goo\.gl|meta\.ai|tiktok\.|yelp\.|tripadvisor\./i;
+const NOT_NAMES = /^(found|hi|hey|yes|yep|okay|ok|sure|great|jon|here|so|online|hours|phone|address|note|the|this|it|they)$/i;
+
+function formatPhone(raw) {
+  let d = raw.replace(/[^\d+]/g, '');
+  if (d.startsWith('+61')) {
+    d = d.slice(3);
+    return d.length === 9 ? `+61 ${d[0]} ${d.slice(1, 5)} ${d.slice(5)}` : '+61 ' + d;
+  }
+  d = d.replace(/\D/g, '');
+  if (/^04\d{8}$/.test(d)) return `${d.slice(0, 4)} ${d.slice(4, 7)} ${d.slice(7)}`;
+  if (/^0\d{9}$/.test(d)) return `${d.slice(0, 2)} ${d.slice(2, 6)} ${d.slice(6)}`;
+  if (/^1[38]00\d{6}$/.test(d)) return `${d.slice(0, 4)} ${d.slice(4, 7)} ${d.slice(7)}`;
+  return raw.replace(/[^\d+ ]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+const TYPE_KEYWORDS = [
+  [/caf[eé]s?\b|coffee|espresso|drive.?thru/i, 'cafe'],
+  [/florist|flowers?\b/i, 'florist'],
+  [/butcher|meats?\b/i, 'butcher'],
+  [/takeaway|take-away|pizza|kebab|fish (?:&|and) chips?|burgers?\b/i, 'takeaway'],
+  [/baker(?:y|ies)|patisserie/i, 'other']
+];
+function findShopType(text) {
+  // The keyword that appears first in the paste wins (the shop's own description comes first).
+  let best = null;
+  TYPE_KEYWORDS.forEach(([re, key]) => {
+    const m = text.match(re);
+    if (m && (!best || m.index < best.index)) best = { index: m.index, key };
+  });
+  return best ? best.key : '';
+}
+function findTypeDetail(text, labelled) {
+  if (labelled) return labelled;
+  const m = text.match(/\b([a-z]+(?:[\/&-][a-z]+)*(?:\s*\/\s*[a-z]+)*(?:\s+(?:shop|store|bar|stall|van|truck|house|kitchen))?)\b/gi) || [];
+  const hit = m.find(s => TYPE_KEYWORDS.some(([re]) => re.test(s)) && /\b(shop|store|bar|stall|van|truck|house|kitchen|\/)/i.test(s));
+  return hit ? hit.trim() : '';
+}
+
+function parsePaste(raw) {
+  const line = re => { const m = raw.match(re); return m ? m[1].trim().replace(/\s*\(if any\)\s*$/i, '').replace(/^—+\s*/, '') : ''; };
+  const plain = raw.replace(/\*\*|__/g, '');
+  const out = {};
+
+  // Name: "Name:" line → bold after "Found it, Jon —" → text after "Found it, Jon —" up to a comma → first bold → first proper-noun phrase before a comma.
+  out.name = line(/^\s*(?:shop\s+)?name\s*:\s*(.+)$/im);
+  if (!out.name) {
+    const greet = raw.match(/found\s+it,?\s*jon\s*[—–-]+\s*(?:\*\*|__)(.+?)(?:\*\*|__)/i)
+      || plain.match(/found\s+it,?\s*jon\s*[—–-]+\s*([^,\n.]+?)\s*[,.\n]/i)
+      || raw.match(/(?:\*\*|__)([^*_\n]{2,60}?)(?:\*\*|__)/);
+    if (greet) out.name = greet[1].trim();
+  }
+  if (!out.name) {
+    const body = plain.replace(/^[^—–\n]*?\bjon\b\s*[—–,:-]+\s*/i, '');
+    const re = /((?:[A-Z][\w'’&.-]*\s+){0,5}[A-Z][\w'’&.-]*)\s*,/g;
+    let m;
+    while ((m = re.exec(body))) {
+      const words = m[1].trim().split(/\s+/).filter(w => !NOT_NAMES.test(w));
+      if (words.length && !(words.length === 1 && NOT_NAMES.test(m[1].trim()))) { out.name = words.join(' '); break; }
+    }
+  }
+
+  // Type
+  const typeLine = line(/^\s*type\s*:\s*(.+)$/im);
+  out.type = findShopType(typeLine || plain);
+  out.typeDetail = findTypeDetail(plain, typeLine);
+
+  // Address: optional "Shop 58A," then "29-35 Lake St", then ", Suburb", optional STATE and postcode.
+  out.address = line(/^\s*address\s*:\s*(.+)$/im);
+  if (!out.address) {
+    const addrRe = new RegExp(
+      '((?:(?:Shop|Unit|Suite|Level|Lot|Stall)\\s+[\\w-]+,?\\s+)?' +
+      '\\d+[A-Za-z]?(?:\\s*[-–]\\s*\\d+[A-Za-z]?)?\\s+(?:[A-Z][\\w\'’]*\\s+){1,4}(?:' + STREET_TYPES + ')\\.?' +
+      '(?:,?\\s+[A-Z][a-z\'’]+(?:\\s+[A-Z][a-z\'’]+){0,2})?' +
+      '(?:,?\\s+(?:' + STATES + '))?(?:,?\\s+\\d{4})?)', '');
+    const m = plain.match(addrRe);
+    if (m) out.address = m[1].replace(/\s+/g, ' ').replace(/[,\s]+$/, '').trim();
+  }
+
+  // Phone: (0X) XXXX XXXX, 0XXX XXX XXX, +61 X XXXX XXXX, 1300/1800 numbers.
+  const phoneLine = line(/^\s*phone\s*:\s*(.+?)(?:\s*—\s*source.*)?$/im);
+  // Gaps allow a few spaces or a line break, since pasted replies often wrap mid-number.
+  const phoneRe = /(\+61\s{0,3}\(?0?\d\)?[\s-]{0,3}\d{4}[\s-]{0,3}\d{4}|\(0\d\)\s{0,3}\d{4}[\s-]{0,3}\d{4}|\b0\d[\s-]{0,3}\d{4}[\s-]{0,3}\d{4}\b|\b04\d{2}[\s-]{0,3}\d{3}[\s-]{0,3}\d{3}\b|\b1[38]00[\s-]{0,3}\d{3}[\s-]{0,3}\d{3}\b)/;
+  const pm = (phoneLine || plain).match(phoneRe);
+  out.phone = pm ? formatPhone(pm[1]) : (phoneLine ? formatPhone(phoneLine) : '');
+  out.phoneSource = line(/^\s*phone\s+source\s*:\s*(?:.*?\bthe shop's\s+)?(\w+)/im) || line(/—\s*source\s*:\s*(?:the shop's\s+)?(\w+)/i);
+
+  // Hours: every "Mon-Wed 9am-5:30pm" / "Sun closed", joined into one line.
+  out.hours = line(/^\s*(?:opening\s+)?hours\s*:\s*(.+)$/im);
+  if (!out.hours) {
+    const hoursRe = new RegExp('\\b(' + DAY + '(?:\\s*(?:-|–|—|to)\\s*' + DAY + ')?(?:\\s*(?:&|,|and)\\s*' + DAY + ')*)\\s*:?\\s*(' + TIME + '\\s*(?:-|–|—|to)\\s*' + TIME + '|closed)', 'gi');
+    const parts = [...plain.matchAll(hoursRe)].map(m => (m[1] + ' ' + m[2]).replace(/\s*[–—]\s*/g, '-').replace(/\s+/g, ' ').trim());
+    out.hours = [...new Set(parts)].join(', ');
+  }
+
+  // Instagram: "Instagram:" line, else the first @handle that isn't part of an email.
+  let ig = line(/^\s*instagram\s*:\s*@?(\S+)/im);
+  if (!ig) { const m = plain.match(/(?:^|[\s(“"'])@([A-Za-z0-9._]{2,30})/); if (m) ig = m[1]; }
+  out.instagram = ig ? ig.replace(/^@/, '').replace(/[.,;:)]+$/, '') : '';
+
+  // Website: "Website:" line, else the first .com.au / .com / .co address that isn't a social or delivery site or an email.
+  out.website = line(/^\s*(?:website|web|site)\s*:\s*(\S+)/im);
+  if (!out.website) {
+    const webRe = /(?:https?:\/\/)?(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com\.au|net\.au|org\.au|com|co)(?![a-z])(?:\/[^\s,)"']*)?/gi;
+    let m;
+    while ((m = webRe.exec(plain))) {
+      if (plain[m.index - 1] === '@' || NOT_WEBSITES.test(m[0])) continue;
+      out.website = m[0].replace(/[.,;:)]+$/, '');
+      break;
+    }
+  }
+  if (/^(no|none|n\/a|nil|-+)$/i.test(out.website)) out.website = '';
+
+  // Socials and delivery (labelled lines, or any delivery link in the text)
+  out.facebook = line(/^\s*facebook\s*:\s*(.+)$/im);
+  const url = re => { const m = plain.match(re); return m ? m[0].replace(/[.,;:)]+$/, '') : ''; };
+  const ddLine = line(/^\s*doordash(?:\s+url)?\s*:\s*(.+)$/im), ueLine = line(/^\s*uber\s*eats(?:\s+url)?\s*:\s*(.+)$/im);
+  out.doordash = ddLine.startsWith('http') ? ddLine : url(/https?:\/\/(?:www\.)?doordash\.com\/\S+/i);
+  out.ubereats = ueLine.startsWith('http') ? ueLine : url(/https?:\/\/(?:www\.)?ubereats\.com\/\S+/i);
+
+  out.moods = [...raw.matchAll(/^\s*mood\s+photo\s+link\s*:\s*(.+?)\s*(?:→|->|=>)\s*(.+)$/gim)]
+    .map(m => ({ desc: m[1].trim().replace(/^["']|["']$/g, ''), cat: m[2].trim() }));
+  return out;
+}
+
 $('fillFromPaste').onclick = () => {
   const raw = $('pasteBox').value;
   if (!raw.trim()) { flash('Nothing to paste'); return; }
+  const p = parsePaste(raw);
 
-  const match = re => {
-    const m = raw.match(re);
-    return m ? m[1].trim().replace(/\s*\(if any\)\s*$/i, '').replace(/^—+\s*/, '') : '';
+  // The 7 headline fields: count what was found, what got filled, and what was left alone because it already had a value.
+  let filled = 0, kept = 0, found = 0;
+  const fill = (id, val) => {
+    if (!val) return false;
+    found++;
+    if ($(id).value.trim()) { kept++; return false; }
+    $(id).value = val; filled++; return true;
   };
-  const setVal = (id, val) => { if (val && val.length > 0) $(id).value = val; };
+  fill('name', p.name);
+  if (p.type) {
+    found++;
+    if (getShopType()) kept++; else { setShopType(p.type); filled++; }
+  }
+  fill('address', p.address);
+  fill('phone', p.phone);
+  fill('hours', p.hours);
+  fill('instagram', p.instagram);
+  fill('website', p.website);
 
-  const name = match(/^\s*name\s*:\s*(.+)$/im);
-  const type = match(/^\s*type\s*:\s*(.+)$/im);
-  const address = match(/^\s*address\s*:\s*(.+)$/im);
-  const phone = match(/^\s*phone\s*:\s*(.+?)(?:\s*—\s*source.*)?$/im);
-  const phoneSource = match(/^\s*phone\s+source\s*:\s*(?:.*?\bthe shop's\s+)?(\w+)/im)
-                   || match(/—\s*source\s*:\s*(?:the shop's\s+)?(\w+)/i);
-  let instagram = match(/^\s*instagram\s*:\s*@?(\S+)/im);
-  const facebook = match(/^\s*facebook\s*:\s*(.+)$/im);
-  const doordash = match(/^\s*doordash(?:\s+url)?\s*:\s*(.+)$/im);
-  const ubereats = match(/^\s*uber\s*eats(?:\s+url)?\s*:\s*(.+)$/im);
-
-  setVal('name', name);
-  if (type) { setShopType(guessShopType(type)); setVal('typeDetail', type); }
-  setVal('address', address);
-  setVal('phone', phone);
-
-  if (phoneSource) {
-    const srcLower = phoneSource.toLowerCase();
+  // Extras (not counted in the 7): type detail, phone source, socials, delivery links, mood photos.
+  const extra = (id, val) => { if (val && !$(id).value.trim()) $(id).value = val; };
+  extra('typeDetail', p.typeDetail);
+  extra('facebook', p.facebook);
+  extra('doordash', p.doordash);
+  extra('ubereats', p.ubereats);
+  if (p.phoneSource) {
+    const src = p.phoneSource.toLowerCase();
     for (const opt of $('phoneSource').options) {
       const v = opt.value.toLowerCase();
-      if (v.includes(srcLower) || srcLower.includes(v)) { $('phoneSource').value = opt.value; break; }
+      if (v.includes(src) || src.includes(v)) { $('phoneSource').value = opt.value; break; }
     }
   }
-  if (instagram) setVal('instagram', instagram.replace(/^@/, '').replace(/[,.;]$/, ''));
-  setVal('facebook', facebook);
-
-  const skipPhrases = /^(no|none|n\/a|nil|-+)\s*$/i;
-  if (doordash && !skipPhrases.test(doordash) && doordash.startsWith('http')) setVal('doordash', doordash);
-  if (ubereats && !skipPhrases.test(ubereats) && ubereats.startsWith('http')) setVal('ubereats', ubereats);
-
-  const moodMatches = [...raw.matchAll(/^\s*mood\s+photo\s+link\s*:\s*(.+?)\s*(?:→|->|=>)\s*(.+)$/gim)];
-  if (moodMatches.length > 0) {
+  if (p.moods.length && !readMoods().some(m => m.desc || m.cat)) {
     moodList.innerHTML = '';
-    moodMatches.forEach(m => addMoodRow(m[1].trim().replace(/^["']|["']$/g, ''), m[2].trim()));
+    p.moods.forEach(m => addMoodRow(m.desc, m.cat));
   }
 
   scheduleDraftSave();
-  flash('Form filled — check and tweak');
+  if (!found) { flash("Couldn't find fields — try typing them manually", 3500); return; }
+  flash(`Filled ${filled} of 7 fields from paste` + (kept ? ` (${kept} already filled, left as is)` : ''), 3500);
   $('name').scrollIntoView({ behavior: 'smooth', block: 'center' });
 };
 
@@ -1170,7 +1295,7 @@ Shop: ${name}
 Type: ${t ? t.label : ''}${typeDetail ? ' (' + typeDetail + ')' : ''}
 Address: ${v('address')}
 Phone: ${v('phone')} — source: the shop's ${$('phoneSource').value}
-Instagram: ${instagram ? '@' + instagram : ''}
+${v('hours') ? 'Hours: ' + v('hours') + '\n' : ''}${v('website') ? 'Website: ' + v('website') + '\n' : ''}Instagram: ${instagram ? '@' + instagram : ''}
 Facebook: ${v('facebook')}
 `;
   if (doordash) out += `DoorDash: ${doordash}\n`;
