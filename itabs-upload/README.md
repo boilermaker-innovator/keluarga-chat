@@ -11,6 +11,11 @@ One Cloudflare Worker for everything on **click.itabs.co**:
 | `/<slug>` | a deployed shop page |
 | `/<slug>/test-order` | one button that sends a $0 `ITX-` test order for that shop |
 | `/<slug>/print` | printable QR poster: A4 poster, or `?size=a5` for a counter card. Public, no PIN |
+| `/menu-in` | PIN-gated "Menu in, ordering page out" tool: menu photo → upload → Claude reads it → you check it → demo page deployed through `/api/deploy` (mode demo, QA runs as normal) → QR codes, stamped menu photo, 5 cm sticker |
+| `POST /api/read-menu` | PIN-gated. `{ image_url }` (a photo from `/upload`) or `{ image_base64, media_type }` → `{ menu, usage }`. Claude Opus 5.5, low effort, 25 s timeout. Prices exactly as printed; unreadable items are `status: "unreadable"`, price `Ask in store` |
+| `/s/<slug>?src=menu\|sticker\|tap` | tracked QR link: adds one row to D1 `scans` (shop, src, day: nothing personal), then 302 to `/<slug>`. Runs the insert after the redirect, so a DB failure never holds up a customer. Any other `src` is stored as `other` |
+| `/stats` | PIN-gated scan counts per shop: this week (last 7 days, Perth), total, split by source, and a "Send to the owner" text. JSON at `GET /api/stats[?shop=<slug>]` |
+| `/<slug>/menu` | tap-anywhere menu picture for a page built by `/menu-in` (read from the page's `itabs-menu-photo` meta tag); tapping goes to `/s/<slug>?src=tap`. 404 for other shops |
 
 Before this folder existed, the Worker was only on Cloudflare. `src/index.js` was recovered from the deployed source map, with its comments intact.
 
@@ -61,7 +66,7 @@ Reply (201 for a new page, 200 when it overwrote one):
 - **`staff_pin`** comes back only when a venue is new, or when you send `staff_pin`. A re-deploy leaves the staff PIN and the shop's orders alone.
 - **`warnings`** don't stop the deploy. They flag a page whose orders won't reach the staff screen: it doesn't post to `orders.itabs.co/order`, it sends a different `venue`, it has no `ITX-` order numbers, or the shop phone isn't in the page.
 - Errors come back as `{ "error": "..." }`: 401 wrong PIN, 429 too many wrong PINs, 400 bad field, 413 over 5 MB, 502 D1 failed (in which case the page wasn't changed).
-- Reserved slugs: `upload`, `deploy`, `api`, `images`, `admin`, `v`, `static`, `assets`, `test-order`, `print`. `/mamas` serves the bundled Mama's page unless a page is deployed as `mamas`.
+- Reserved slugs: `upload`, `deploy`, `api`, `images`, `admin`, `v`, `static`, `assets`, `test-order`, `print`, `stats`, `menu-in`. `/mamas` serves the bundled Mama's page unless a page is deployed as `mamas`.
 
 ## QA check (before anything goes live)
 
@@ -116,3 +121,7 @@ npx wrangler secret put ANTHROPIC_API_KEY
 ```
 
 First time only, create the `qa_runs` table: `npx wrangler d1 execute itabs-orders --remote --file migrations/0001_qa_runs.sql`.
+
+## Scans table
+
+`migrations/0002_scans.sql` (applied to itabs-orders on 2026-12-18): `scans(id, shop, src, day)`.
