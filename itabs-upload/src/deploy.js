@@ -26,7 +26,7 @@ const ORDERS = "https://orders.itabs.co";
 const MAX_HTML = 5 * 1024 * 1024;
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 // Paths this Worker already uses, or might: never a shop.
-const RESERVED = new Set(["upload", "deploy", "api", "images", "admin", "v", "static", "assets", "test-order", "print"]);
+const RESERVED = new Set(["upload", "deploy", "api", "images", "admin", "v", "static", "assets", "test-order", "print", "stats", "menu-in"]);
 
 // Body fields. mode, qa_override, qa_run_id and false_positives drive the QA step (see qa.js).
 const FIELDS = ["pin", "slug", "name", "phone", "staff_pin", "html", "mode", "qa_override", "qa_run_id", "false_positives"];

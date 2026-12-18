@@ -1,1 +1,3 @@
 src/qa-version.js
+.dev.vars
+.wrangler/

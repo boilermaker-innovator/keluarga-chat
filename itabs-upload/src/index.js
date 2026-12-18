@@ -4,9 +4,14 @@ import mamasPage from "./mamas.html";
 import deployForm from "./deploy.html";
 import {
   readDeployBody, checkShop, pageWarnings, upsertVenue, deployUrls,
-  isShopSlug, pageKey, testOrderPage,
+  isShopSlug, pageKey, testOrderPage, SITE,
 } from "./deploy.js";
 import { shopDetails, printPage } from "./print.js";
+import menuInPage from "./menu-in.html";
+import statsPage from "./stats.html";
+import { scanSource, scanRedirect, shopStats, scannedShops } from "./scans.js";
+import { readMenu, imageFromBody, ReadMenuError, READ_MODEL } from "./read-menu.js";
+import { menuPhotoFor, tapPage } from "./tap.js";
 import {
   runQa, QaError, QA_MODEL, applyFalsePositives, nextFixAttempt, logRun, getRun, sha256, qaReport,
   QA_PROMPT_VERSION, QA_RULES_VERSION,
@@ -16,7 +21,7 @@ const MAX_BYTES = 10 * 1024 * 1024; // the page sends ≤2000px JPEGs, well unde
 const TZ = "Australia/Perth";
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
     // images.itabs.co fallback: serve straight from R2 if this Worker is ever
@@ -45,6 +50,19 @@ export default {
       });
     }
     if (url.pathname === "/api/deploy" && request.method === "POST") return deploy(request, env);
+
+    // ---- Menu in, ordering page out -------------------------------------------
+    // Tracked QR links: count one scan (no personal data), then straight to the shop.
+    const scan = url.pathname.match(/^\/s\/([a-z0-9-]{2,40})\/?$/);
+    if (scan && isShopSlug(scan[1]) && request.method === "GET") {
+      const src = scanSource(url.searchParams.get("src"));
+      if (!env.ORDERS_DB) return Response.redirect(`${SITE}/${scan[1]}`, 302);
+      return scanRedirect(scan[1], src, today(), env, ctx, SITE);
+    }
+    if (url.pathname === "/menu-in" && request.method === "GET") return toolPage(menuInPage);
+    if (url.pathname === "/stats" && request.method === "GET") return toolPage(statsPage);
+    if (url.pathname === "/api/stats" && request.method === "GET") return stats(request, url, env);
+    if (url.pathname === "/api/read-menu" && request.method === "POST") return readMenuRoute(request, env);
     if (url.pathname === "/api/qa-report" && request.method === "GET") {
       const bad = await checkPin(request, env, url.searchParams.get("pin") || "");
       if (bad) return bad;
@@ -69,11 +87,12 @@ export default {
 
     // Shop pages (public ordering pages for iTabs venues): /<slug> from R2,
     // put there by /api/deploy. /mamas falls back to the copy bundled here.
-    const shop = url.pathname.match(/^\/([a-z0-9-]{2,40})(\/|\/test-order|\/print)?$/);
+    const shop = url.pathname.match(/^\/([a-z0-9-]{2,40})(\/|\/test-order|\/print|\/menu)?$/);
     if (shop && isShopSlug(shop[1]) && (request.method === "GET" || request.method === "HEAD")) {
       if (shop[2] === "/") return Response.redirect(`${url.origin}/${shop[1]}`, 301);
       if (shop[2] === "/test-order") return testOrder(shop[1], env);
       if (shop[2] === "/print") return printPoster(shop[1], url, env);
+      if (shop[2] === "/menu") return tapMenu(shop[1], env);
       const deployed = await serveShop(shop[1], request, env);
       if (deployed) return deployed;
       if (shop[1] === "mamas") return shopPage(mamasPage);
@@ -374,5 +393,74 @@ function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
     headers: { "content-type": "application/json", "cache-control": "no-store" },
+  });
+}
+
+// ---- Menu in, ordering page out ----------------------------------------------------
+
+function toolPage(html) {
+  return new Response(html, {
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "x-robots-tag": "noindex",
+      "referrer-policy": "no-referrer",
+    },
+  });
+}
+
+// GET /api/stats            -> { shops: [{ shop, total, last_day }] }
+// GET /api/stats?shop=slug  -> scans this week, total, split by source
+async function stats(request, url, env) {
+  const bad = await checkPin(request, env);
+  if (bad) return bad;
+  if (!env.ORDERS_DB) return json({ error: "Orders database (D1) isn't connected." }, 503);
+  const shop = (url.searchParams.get("shop") || "").trim().toLowerCase();
+  try {
+    if (!shop) return json({ shops: await scannedShops(env.ORDERS_DB) });
+    if (!isShopSlug(shop)) return json({ error: "That isn't a shop slug." }, 400);
+    const out = await shopStats(env.ORDERS_DB, shop, today());
+    const page = env.IMAGES ? await env.IMAGES.head(pageKey(shop)) : null;
+    out.name = (page && page.customMetadata && page.customMetadata.name) || null;
+    return json(out);
+  } catch (e) {
+    console.error("stats failed", e);
+    return json({ error: "Couldn't read scans. Has migrations/0002_scans.sql been applied?" }, 502);
+  }
+}
+
+// POST /api/read-menu: see read-menu.js.
+async function readMenuRoute(request, env) {
+  const bad = await checkPin(request, env);
+  if (bad) return bad;
+  if (!env.ANTHROPIC_API_KEY) return json({ error: "ANTHROPIC_API_KEY isn't set on the Worker." }, 503);
+  if (Number(request.headers.get("content-length") || 0) > 8 * 1024 * 1024) return json({ error: "Photo too big (5 MB max)." }, 413);
+  let body;
+  try { body = await request.json(); } catch { return json({ error: "Send JSON: { image_url } or { image_base64, media_type }." }, 400); }
+  if (!body || typeof body !== "object") return json({ error: "Bad JSON." }, 400);
+  try {
+    const image = await imageFromBody(body, env);
+    const { menu, usage } = await readMenu(env, image);
+    const items = menu.sections.reduce((n, s) => n + s.items.length, 0);
+    const flagged = menu.sections.reduce((n, s) => n + s.items.filter((i) => i.status !== "ok").length, 0);
+    console.log("read-menu", `${items} items, ${flagged} flagged`, `${usage.duration_ms}ms`,
+      `${usage.input_tokens}+${usage.output_tokens} tok`, `$${usage.cost_usd}`, usage.model);
+    return json({ menu, usage, image_bytes: image.bytes });
+  } catch (e) {
+    if (e instanceof ReadMenuError) {
+      console.log("read-menu failed", e.status, e.message);
+      return json({ error: e.message, usage: e.usage || { model: READ_MODEL } }, e.status);
+    }
+    console.error("read-menu crashed", e);
+    return json({ error: "Menu read failed: " + (e && e.message) }, 500);
+  }
+}
+
+// GET /<slug>/menu: tap-anywhere menu picture (tap.js). Public, like the shop page.
+async function tapMenu(slug, env) {
+  const shop = await menuPhotoFor(slug, env);
+  if (!shop) return json({ error: "No menu picture for /" + slug }, 404);
+  return new Response(tapPage(slug, shop), {
+    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", "x-robots-tag": "noindex" },
   });
 }
